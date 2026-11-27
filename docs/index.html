@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>אלופי השלט</title>
+<meta name="description" content="משחק אנדרואיד שמלמד ילדים להשתמש בשלט DualSense: ללכת, להסתכל מסביב, לנהוג ולכוון.">
+<link rel="icon" href="img/icon.png">
+<meta property="og:title" content="אלופי השלט">
+<meta property="og:description" content="משחק שמלמד ילדים להשתמש בשלט של פלייסטיישן 5, צעד אחר צעד.">
+<meta property="og:image" content="img/walk.jpg">
+<style>
+@font-face { font-family: Rubik; src: url(Rubik.ttf) format("truetype"); font-weight: 300 900; font-display: swap; }
+:root {
+  --navy: #0f1631; --navy2: #1b2550; --navy3: #26326a; --cream: #fff6e8; --ink: #232845;
+  --green: #43c463; --orange: #ff9a2e; --purple: #a66bff; --gold: #ffc93c; --blue: #3d7bff;
+  --radius: 28px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  font-family: Rubik, system-ui, sans-serif; color: var(--cream); line-height: 1.55;
+  background: var(--navy) radial-gradient(ellipse 900px 600px at 50% 0, #2c3f80 0, rgba(44,63,128,.25) 45%, transparent 75%) no-repeat;
+  min-height: 100vh;
+}
+main { max-width: 980px; margin: 0 auto; padding: 32px 16px 64px; }
+header { text-align: center; padding: 16px 0 8px; }
+header img.icon { width: 112px; height: 112px; border-radius: 26px; box-shadow: 0 0 60px rgba(127,211,255,.35); }
+h1 { font-size: clamp(42px, 9vw, 76px); font-weight: 800; margin: 12px 0 4px; letter-spacing: -.5px; }
+.lead { font-size: clamp(18px, 3.6vw, 22px); max-width: 640px; margin: 0 auto 24px; opacity: .92; }
+.download {
+  display: inline-flex; align-items: center; gap: 14px; text-decoration: none; color: #fff;
+  background: var(--green); padding: 18px 34px; border-radius: 999px; font-size: clamp(22px, 5vw, 28px); font-weight: 800;
+  box-shadow: 0 8px 0 #2e9a4a, 0 0 50px rgba(67,196,99,.45); transition: transform .15s;
+}
+.download:hover { transform: translateY(-2px); }
+.download:active { transform: translateY(4px); box-shadow: 0 4px 0 #2e9a4a; }
+.download svg { width: 34px; height: 34px; }
+.small { font-size: 15px; opacity: .75; margin-top: 14px; }
+.tracks { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin: 40px 0; }
+.track { border-radius: var(--radius); padding: 22px; color: #fff; }
+.track h3 { margin: 0 0 6px; font-size: 26px; display: flex; align-items: center; gap: 10px; }
+.track svg { width: 34px; height: 34px; }
+.track p { margin: 0; font-size: 17px; }
+.t1 { background: var(--green); } .t2 { background: var(--orange); } .t3 { background: var(--purple); }
+h2 { font-size: clamp(28px, 6vw, 38px); margin: 48px 0 16px; }
+.shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+.shots img { width: 100%; border-radius: 18px; display: block; box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+.card { background: var(--navy2); border-radius: var(--radius); padding: 24px; margin: 16px 0; border: 1px solid rgba(255,255,255,.08); }
+.card h3 { margin: 0 0 12px; font-size: 24px; display: flex; align-items: center; gap: 10px; }
+.card h3 svg { width: 30px; height: 30px; flex: none; }
+ol { margin: 0; padding-inline-start: 26px; font-size: 18px; }
+ol li { margin: 8px 0; }
+b.en { unicode-bidi: isolate; }
+.qr { display: flex; gap: 24px; align-items: center; flex-wrap: wrap; }
+.qr img { width: 180px; height: 180px; background: #fff; border-radius: 18px; padding: 10px; }
+.qr p { flex: 1; min-width: 220px; margin: 0; font-size: 18px; }
+footer { text-align: center; font-size: 14px; opacity: .65; margin-top: 48px; }
+footer a { color: var(--cream); }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <img class="icon" src="img/icon.png" alt="">
+  <h1>אלופי השלט</h1>
+  <p class="lead">משחק שמלמד ילדים שמעולם לא החזיקו שלט להשתמש בשלט של פלייסטיישן 5: ללכת, להסתכל מסביב, לנהוג ולכוון. צעד אחר צעד, עם קול, ציור של הידיים ועזרה שנחלשת לאט. אין כישלון, רק כוכבים ומדבקות.</p>
+  <a class="download" href="https://github.com/israelb014/alufei-hashelet/releases/latest/download/alufei-hashelet.apk">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M6.5 10.5 12 16l5.5-5.5M4 19.5h16"/></svg>
+    הורדה לאנדרואיד
+  </a>
+  <p class="small">אנדרואיד 12 ומעלה · שלט DualSense בבלוטות' · עדכונים מתוך המשחק</p>
+</header>
+
+<section class="tracks">
+  <div class="track t1"><h3><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="13" cy="4" r="2" fill="#fff"/><path d="M12 7l-2 6 3 3 1 5M10 13l-2 3-3 2M12 8l3 3 3-1M12 8l-3 2-1 3"/></svg>הליכה</h3><p>ללכת בגינה עם האגודל השמאלי, להסתכל מסביב עם הימני, ובסוף שניהם יחד במבוך.</p></div>
+  <div class="track t2"><h3><svg viewBox="0 0 24 24" fill="#fff"><path d="M3 16v-3c0-1 .7-1.5 1.5-1.6L7 7.5C7.4 6.6 8 6 9 6h6c1 0 1.6.6 2 1.5l2.5 3.9c.8.1 1.5.6 1.5 1.6v3z"/><circle cx="7.5" cy="16.5" r="2.4" fill="#ff9a2e" stroke="#fff" stroke-width="1.6"/><circle cx="16.5" cy="16.5" r="2.4" fill="#ff9a2e" stroke="#fff" stroke-width="1.6"/></svg>נהיגה</h3><p>מכונית צעצוע על כביש רחב: לפנות, לתת גז עם האצבע ולעצור על הקו.</p></div>
+  <div class="track t3"><h3><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="1" fill="#fff"/></svg>כיוון</h3><p>ביריד שמשי: לכוון לבלונים עם האגודל הימני ולפוצץ אותם עם האצבע.</p></div>
+</section>
+
+<h2>איך זה נראה</h2>
+<div class="shots">
+  <img src="img/walk.jpg" alt="שלב הליכה: השלט המשקף משמאל והגינה מימין" loading="lazy">
+  <img src="img/drive.jpg" alt="שלב נהיגה: גז והיגוי יחד" loading="lazy">
+  <img src="img/aim.jpg" alt="שלב כיוון: כוונת ובלונים" loading="lazy">
+  <img src="img/map.jpg" alt="מפת המסלולים" loading="lazy">
+  <img src="img/complete.jpg" alt="סיום שלב עם מדבקה" loading="lazy">
+  <img src="img/meet.jpg" alt="היכרות עם השלט: לוחצים על מה שבא" loading="lazy">
+</div>
+
+<h2>להתחיל לשחק</h2>
+<div class="card">
+  <h3><svg viewBox="0 0 24 24" fill="none" stroke="#7fd3ff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7l10 10-5 4V3l5 4L7 17"/></svg>חיבור השלט בבלוטות'</h3>
+  <ol>
+    <li>מחזיקים יחד את הכפתור הקטן שמשמאל למשטח המגע (<b class="en">Create</b>) ואת הכפתור העגול באמצע (<b class="en">PS</b>) כ-3 שניות, עד שהאור מהבהב בכחול.</li>
+    <li>בטלפון: הגדרות ← חיבורים ← בלוטות'.</li>
+    <li>לוחצים על <b class="en">DualSense Wireless Controller</b>.</li>
+  </ol>
+</div>
+<div class="card">
+  <h3><svg viewBox="0 0 24 24" fill="none" stroke="#7fd3ff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>הקרנה לטלוויזיה (Smart View)</h3>
+  <ol>
+    <li>מחליקים פעמיים למטה מראש המסך ובוחרים <b class="en">Smart View</b>.</li>
+    <li>בוחרים את הטלוויזיה.</li>
+    <li>שלוש נקודות ← הגדרות ← יחס גובה-רוחב של הטלפון ← מסך מלא במכשיר המחובר.</li>
+  </ol>
+</div>
+<div class="card">
+  <h3><svg viewBox="0 0 24 24" fill="none" stroke="#7fd3ff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M6.5 10.5 12 16l5.5-5.5M4 19.5h16"/></svg>התקנה ועדכונים</h3>
+  <ol>
+    <li>מורידים מהכפתור למעלה ופותחים את הקובץ. אם הטלפון שואל, מאשרים התקנה מהדפדפן.</li>
+    <li>כשיוצאת גרסה חדשה, המשחק מציע אותה בעצמו ("יש גרסה חדשה!") ומתקין מתוך המשחק. ההתקדמות של הילדים נשמרת.</li>
+  </ol>
+</div>
+<div class="card qr">
+  <img src="img/qr.svg" alt="קוד QR לדף הזה">
+  <p>סורקים עם המצלמה של הטלפון כדי לפתוח את הדף הזה ולהוריד את המשחק.</p>
+</div>
+
+<footer>
+  גופן Rubik ברישיון SIL OFL · כל הגרפיקה והצלילים נוצרו במיוחד למשחק · PlayStation ו-DualSense הם סימנים מסחריים של Sony, והמשחק אינו קשור אליה.<br>
+  <a href="https://github.com/israelb014/alufei-hashelet">קוד המקור ב-GitHub</a>
+</footer>
+</main>
+</body>
+</html>

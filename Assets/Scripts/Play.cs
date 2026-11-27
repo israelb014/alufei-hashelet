@@ -1,0 +1,282 @@
+using System.Collections.Generic;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace Alufei
+{
+    /// A stage's 3D world: builds itself, runs the play, says what the child needs to do now, and can play
+    /// itself (the bot of the self-test, which proves every stage can be finished).
+    public abstract class World : MonoBehaviour
+    {
+        public StageDef def;
+        public Camera cam;
+        public Need need;
+        public int done;
+        public bool complete;
+        public bool collected;        // something was collected this frame
+        public Vector3? head;         // where the little direction arrow floats, if any
+        public Vector2 headDir;       // its direction on screen
+        public Vector3? target;       // the thing to look for, shown by an arrow at the screen edge when off screen
+        public bool crosshair;
+        public bool onTarget;
+        public float difficulty => 1 - def.assist;
+
+        public abstract void Build();
+        public abstract void Tick(PadState p, float dt);
+        public abstract PadState Bot(float dt);
+
+        /// The child is doing what the step asks (resets the idle help).
+        public virtual bool Satisfied(PadState p)
+        {
+            if (need.hint == Hint.R2Release) return p.r2 < Pad.TriggerOn;
+            foreach (Part one in System.Enum.GetValues(typeof(Part)))
+                if (one != Part.None && (need.parts & one) != 0 && Pad.Using(one, p)) return true;
+            return false;
+        }
+
+        protected void Collect()
+        {
+            done++;
+            collected = true;
+        }
+
+        protected Transform Root => transform;
+    }
+
+    /// The gameplay screen: world on the right (or full screen), mirror gamepad on the left, huge instruction,
+    /// pause, speaker and a ring counter. Help grows when the child is stuck and fades when they succeed.
+    public class PlayScreen : Scr
+    {
+        public StageDef def;
+        public World world;
+        GameObject worldGo;
+        MirrorPad pad;
+        Image panel, ring, instrCard, headArrow, edgeArrow, crossImg;
+        TextMeshProUGUI counter, instr;
+        RectTransform hud;
+        float idle, praiseAt = -10, endAt = -1, big, padSize;
+        int level, helps;
+        Need shown;
+        readonly Dictionary<Part, float> burstAt = new Dictionary<Part, float>();
+        PadState prevP;
+        public bool Bot;
+
+        public override void Build()
+        {
+            panel = Ui.Img(r, null, Ui.Navy, Vector2.zero, Vector2.zero, true);
+            panel.rectTransform.anchorMin = new Vector2(0, 0); panel.rectTransform.anchorMax = new Vector2(.5f, 1);
+            panel.rectTransform.offsetMin = panel.rectTransform.offsetMax = Vector2.zero;
+            Ui.Img(panel.transform, "bg_glow", Color.white.A(.8f), new Vector2(0, -80), new Vector2(1200, 900));
+
+            worldGo = new GameObject("World " + def.track + "-" + def.index);
+            world = def.track == 0 ? worldGo.AddComponent<Garden>() : def.track == 1 ? (World)worldGo.AddComponent<Road>() : worldGo.AddComponent<Fair>();
+            world.def = def;
+            world.cam = Toy.WorldCamera(null);
+            world.cam.transform.SetParent(worldGo.transform, false);
+            world.Build();
+
+            pad = MirrorPad.Make(r, Vector2.zero, .5f);
+            pad.accent = Stages.TrackColors[def.track];
+            hud = Ui.Fill(Ui.Node(r, "hud"));
+            crossImg = Ui.Img(hud, "crosshair", Color.white, Vector2.zero, new Vector2(220, 220));
+            crossImg.gameObject.SetActive(false);
+            headArrow = Ui.Img(hud, "arrow_up", Stages.TrackColors[def.track], Vector2.zero, new Vector2(70, 110));
+            edgeArrow = Ui.Img(hud, "arrow_up", Color.white, Vector2.zero, new Vector2(110, 180));
+            var safe = Kit.Safe(r);
+            safe.SetParent(hud, true);
+            var pause = Kit.Corner(safe, "ic_pause", 0, Pause, 130);
+            pause.focusable = false;
+            var speak = Kit.Corner(safe, "ic_speaker", 1, Voice.Repeat, 130);
+            speak.focusable = false;
+            var rr = Ui.Node(safe, "ring", Vector2.zero, new Vector2(180, 180));
+            rr.anchorMin = rr.anchorMax = new Vector2(.75f, 1);
+            rr.anchoredPosition = new Vector2(0, -85);
+            Ui.Img(rr, "disc", Ui.Navy.A(.8f), Vector2.zero, new Vector2(180, 180));
+            ring = Ui.Ring(rr, Vector2.zero, 172, Ui.Gold, Color.white.A(.2f));
+            counter = Ui.Text(rr, "0/" + def.goal, 46, Color.white, new Vector2(0, 2), new Vector2(128, 64));
+            Ui.Img(rr, "star_gold", Color.white, new Vector2(0, 88), new Vector2(54, 54));
+            instrCard = Ui.Card(hud, Vector2.zero, new Vector2(100, 100), Ui.Navy.A(.78f), 40);
+            instr = Ui.Text(hud, "", 74, Ui.Cream, Vector2.zero, new Vector2(800, 200));
+            layer.back = Pause;
+            big = padSize = def.PadSize == 0 ? 1 : 0;
+            Layout(true);
+            Sound.Music(new[] { "m_garden", "m_road", "m_fair" }[def.track]);
+            shown = new Need(Part.None, Hint.None, "");
+        }
+
+        public void Pause()
+        {
+            if (PauseCard.Open || endAt >= 0) return;
+            App.I.Card<PauseCard>(c => c.play = this);
+        }
+
+        public void Restart() => App.I.Show<PlayScreen>(s => { s.def = def; s.Bot = Bot; });
+
+        public override void Back() => Pause();
+
+        void Update()
+        {
+            if (world == null) return;
+            float dt = Time.deltaTime;
+            var p = Bot ? world.Bot(dt) : Pad.Now;
+            if (Bot) { Pad.Virtual = p; }
+            if (Time.timeScale > 0 && endAt < 0)
+            {
+                world.collected = false;
+                world.Tick(p, dt);
+                Needs(p, dt);
+                if (world.collected)
+                {
+                    Ui.PopIn(counter.transform.parent, 0, .3f);
+                    if (world.done % 3 == 0 && world.done < def.goal && Time.unscaledTime - praiseAt > 4)
+                    { praiseAt = Time.unscaledTime; Voice.Say(Stages.Praise[Random.Range(0, Stages.Praise.Length)]); }
+                }
+                if (world.complete) { endAt = Time.unscaledTime; Voice.Say(Stages.Praise[2]); Sound.Play("success"); }
+            }
+            ring.fillAmount = Mathf.Lerp(ring.fillAmount, Mathf.Clamp01(world.done / (float)def.goal), 1 - Mathf.Exp(-Time.unscaledDeltaTime * 8));
+            counter.text = Mathf.Min(world.done, def.goal) + "/" + def.goal;
+            if (endAt >= 0 && Time.unscaledTime - endAt > 1.6f) Finish();
+            Layout(false);
+            Pointers(p);
+            prevP = p;
+        }
+
+        void Needs(PadState p, float dt)
+        {
+            var n = world.need;
+            if (n.parts != shown.parts || n.hint != shown.hint || n.say != shown.say)
+            {
+                bool sayChanged = n.say != shown.say;
+                shown = n;
+                pad.active = n.parts; pad.hint = n.hint;
+                Ui.Set(instr, n.say);
+                if (sayChanged && n.say.Length > 0) Voice.Say(n.say);
+                idle = 0; level = 0;
+            }
+            // correct input: the part bursts with sparkles at the moment it is used
+            foreach (Part one in System.Enum.GetValues(typeof(Part)))
+            {
+                if (one == Part.None || (n.parts & one) == 0) continue;
+                bool now = Pad.Using(one, p), before = Pad.Using(one, prevP);
+                if (n.hint == Hint.R2Release && one == Part.R2) { now = !now; before = !before; }
+                if (now && !before && (!burstAt.TryGetValue(one, out var t) || Time.unscaledTime - t > 1.2f))
+                {
+                    burstAt[one] = Time.unscaledTime;
+                    pad.Burst(one);
+                    Sound.Play("sparkle", .6f);
+                }
+            }
+            // idle help: bigger hint and the voice again at 4 seconds, again at 10, never a punishment
+            if (world.Satisfied(p)) { idle = 0; if (level > 0) level = 0; }
+            else
+            {
+                idle += dt;
+                if (level == 0 && idle > 4) { level = 1; helps++; Voice.Repeat(); }
+                else if (level == 1 && idle > 10) { level = 2; helps++; Voice.Repeat(); }
+            }
+            float boost = level == 0 ? 1 : level == 1 ? 1.35f : 1.65f;
+            pad.boost = Mathf.Lerp(pad.boost, boost, 1 - Mathf.Exp(-dt * 6));
+        }
+
+        void Layout(bool snap)
+        {
+            float W = App.I.Width, H = App.Height;
+            float targetBig = def.PadSize == 0 || level >= 1 ? 1 : 0;
+            float targetSize = def.PadSize == 2 ? 1 : 0;
+            float k = snap ? 1 : 1 - Mathf.Exp(-Time.unscaledDeltaTime * 5);
+            big = Mathf.Lerp(big, targetBig, k);
+            padSize = Mathf.Lerp(padSize, targetSize, k);
+            float split = big;
+            // camera: right half when big, full screen otherwise
+            world.cam.rect = new Rect(.5f * split, 0, 1 - .5f * split, 1);
+            panel.color = Ui.Navy.A(split);
+            panel.rectTransform.anchorMax = new Vector2(.5f * Mathf.Max(split, .001f), 1);
+            // gamepad box
+            Vector2 bigC = new Vector2(-W / 4, -150), bigS = new Vector2(W / 2 - 90, 720);
+            float cornerW = Mathf.Lerp(W * .32f, W * .22f, padSize), cornerH = Mathf.Lerp(470, 330, padSize);
+            Vector2 smallC = new Vector2(-W / 2 + W * .05f + cornerW / 2, -H / 2 + H * .05f + cornerH / 2 - 20), smallS = new Vector2(cornerW, cornerH);
+            pad.Fit(Vector2.Lerp(smallC, bigC, split), Vector2.Lerp(smallS, bigS, split));
+            // instruction: top of the left panel when split, a card at the top centre otherwise
+            var ir = instr.rectTransform;
+            Vector2 splitPos = new Vector2(-W / 4 + 70, 285), splitBox = new Vector2(W / 2 - 330, 210);
+            Vector2 topPos = new Vector2(0, 232), topBox = new Vector2(W * .55f, 160);
+            ir.anchoredPosition = Vector2.Lerp(topPos, splitPos, split);
+            var box = Vector2.Lerp(topBox, splitBox, split);
+            if ((ir.sizeDelta - box).sqrMagnitude > 4) ir.sizeDelta = box;
+            instrCard.rectTransform.anchoredPosition = ir.anchoredPosition;
+            instrCard.rectTransform.sizeDelta = box + new Vector2(60, 30);
+            instrCard.color = Ui.Navy.A(.78f * (1 - split));
+            ((RectTransform)counter.transform.parent).anchorMin = ((RectTransform)counter.transform.parent).anchorMax = new Vector2(Mathf.Lerp(.5f, .75f, split), 1);
+        }
+
+        void Pointers(PadState p)
+        {
+            var canvas = App.I.canvas;
+            Vector2 ToCanvas(Vector3 screen)
+            {
+                RectTransformUtility.ScreenPointToLocalPointInRectangle(hud, screen, null, out var v);
+                return v;
+            }
+            // crosshair in the middle of the world view
+            crossImg.gameObject.SetActive(world.crosshair);
+            if (world.crosshair)
+            {
+                crossImg.rectTransform.anchoredPosition = ToCanvas(world.cam.ViewportToScreenPoint(new Vector3(.5f, .5f, 0)));
+                crossImg.color = world.onTarget ? Ui.Gold : Color.white;
+                crossImg.rectTransform.localScale = Vector3.one * (world.onTarget ? 1.1f + .05f * Mathf.Sin(Time.unscaledTime * 10) : 1);
+            }
+            // the little arrow above the character follows the stick
+            bool showHead = world.head.HasValue && world.headDir.sqrMagnitude > .01f;
+            headArrow.gameObject.SetActive(showHead);
+            if (showHead)
+            {
+                var sp = world.cam.WorldToScreenPoint(world.head.Value);
+                headArrow.rectTransform.anchoredPosition = ToCanvas(sp);
+                headArrow.rectTransform.localRotation = Quaternion.Euler(0, 0, Mathf.Atan2(-world.headDir.x, world.headDir.y) * Mathf.Rad2Deg);
+            }
+            // an arrow at the edge of the view points to the next thing to find when it is off screen
+            bool edge = false;
+            if (world.target.HasValue)
+            {
+                var vp = world.cam.WorldToViewportPoint(world.target.Value);
+                bool inside = vp.z > 0 && vp.x > .08f && vp.x < .92f && vp.y > .08f && vp.y < .92f;
+                if (!inside)
+                {
+                    edge = true;
+                    Vector2 d = new Vector2(vp.x - .5f, vp.y - .5f);
+                    if (vp.z < 0) d = -d;
+                    if (d.sqrMagnitude < 1e-4f) d = Vector2.right;
+                    d.Normalize();
+                    var rect = world.cam.pixelRect;
+                    Vector2 center = rect.center;
+                    float ex = rect.width * .42f, ey = rect.height * .38f;
+                    float s = Mathf.Min(ex / Mathf.Max(.001f, Mathf.Abs(d.x)), ey / Mathf.Max(.001f, Mathf.Abs(d.y)));
+                    edgeArrow.rectTransform.anchoredPosition = ToCanvas(center + d * s) + d * 10 * Mathf.Sin(Time.unscaledTime * 6);
+                    edgeArrow.rectTransform.localRotation = Quaternion.Euler(0, 0, Mathf.Atan2(-d.x, d.y) * Mathf.Rad2Deg);
+                }
+            }
+            edgeArrow.gameObject.SetActive(edge);
+            edgeArrow.color = Color.Lerp(Color.white, Ui.Gold, .5f + .5f * Mathf.Sin(Time.unscaledTime * 6));
+        }
+
+        void Finish()
+        {
+            if (!enabled) return;
+            enabled = false;
+            int stars = helps <= 1 ? 3 : helps <= 4 ? 2 : 1;
+            var prof = Save.Player;
+            bool fresh = prof.stars[def.Id] == 0;
+            prof.stars[def.Id] = Mathf.Max(prof.stars[def.Id], stars);
+            Save.Write();
+            if (Bot) { SelfTest.StageDone(def, stars); return; }
+            App.I.Show<CompleteScreen>(c => { c.def = def; c.stars = stars; c.newSticker = fresh; });
+        }
+
+        void OnDestroy()
+        {
+            if (worldGo != null) Destroy(worldGo);
+            Pad.Virtual = null;
+        }
+    }
+}

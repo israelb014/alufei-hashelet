@@ -1,0 +1,16 @@
+Library/
+Temp/
+Logs/
+Obj/
+Builds/
+UserSettings/
+build/
+*.csproj
+*.sln
+__pycache__/
+.pylibs/
+.utmp/
+*.keystore
+*.jks
+*.env
+verification/

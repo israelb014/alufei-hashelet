@@ -1,0 +1,23 @@
+# name cx cy w h (gamepad canvas 1400x960, y down)
+pad_body 700.0 480.0 1400.0 960.0
+pad_touchpad 700.0 305.0 380.0 238.0
+pad_lightbar_l 512.0 300.0 40.0 230.0
+pad_lightbar_r 888.0 300.0 40.0 230.0
+pad_stick_l 556.0 548.0 152.0 152.0
+pad_stick_r 844.0 548.0 152.0 152.0
+pad_btn_triangle 1004.0 260.0 96.0 96.0
+pad_btn_circle 1074.0 330.0 96.0 96.0
+pad_btn_cross 1004.0 400.0 96.0 96.0
+pad_btn_square 934.0 330.0 96.0 96.0
+pad_dpad 396.0 330.0 230.0 230.0
+pad_create 486.0 228.0 44.0 70.0
+pad_options 914.0 228.0 44.0 70.0
+pad_home 700.0 560.0 70.0 70.0
+pad_trigger_l 406.0 168.0 240.0 120.0
+pad_trigger_r 994.0 168.0 240.0 120.0
+pad_bumper_l 396.0 196.0 240.0 70.0
+pad_bumper_r 1004.0 196.0 240.0 70.0
+hand_l 370.0 880.0 620.0 640.0
+hand_r 1030.0 880.0 620.0 640.0
+thumb_l 150.0 200.0 300.0 400.0
+thumb_tip 50.0 -130.0 0.0 0.0

@@ -1,0 +1,341 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Alufei
+{
+    /// Aiming track: a sunny fairground seen through the child's own eyes, with big slowly floating balloons.
+    public class Fair : World
+    {
+        class Balloon { public Transform t; public Vector3 basePos, drift; public float r, phase; }
+
+        readonly List<Balloon> balloons = new List<Balloon>();
+        float yaw, pitch = 12;
+        Vector3 pos;
+        float lookOn, prevR2;
+        int visible, spawned;
+        float yawRange = 32, pitchMin = 8, pitchMax = 24, dist = 10, radius = .95f, driftAmt = .3f, magnet;
+        bool autoPop;
+        readonly List<Vector3> stands = new List<Vector3>();
+        readonly List<Transform> standGlow = new List<Transform>();
+        int stand, standPopped;
+        float bound = 14;
+        int Stage => def.index;
+
+        static readonly Color[] colors = { Ui.Hex("#FF5D73"), Ui.Hex("#FFC93C"), Ui.Hex("#4FA8FF"), Ui.Hex("#5CD67A"), Ui.Hex("#B77CFF"), Ui.Hex("#FF8F4A"), Ui.Hex("#FF7EC8") };
+
+        public override void Build()
+        {
+            var sun = Toy.Environment(Ui.Hex("#86CCFF"), Ui.Hex("#FFF0D8"), Ui.Hex("#E8CFA0"), Ui.Hex("#FBEFD9"), 40, 140, new Vector3(42, 30, 0));
+            sun.transform.SetParent(transform, false);
+            crosshair = true;
+            float[] mag = { 22, 16, 25, 11, 9, 9, 5, 0 };
+            magnet = mag[Stage];
+            autoPop = Stage <= 1;
+            switch (Stage)
+            {
+                case 0: visible = 3; break;
+                case 1: visible = 3; yawRange = 42; driftAmt = .9f; radius = .9f; break;
+                case 2: visible = 3; radius = .85f; break;
+                case 3: visible = 3; radius = .6f; yawRange = 45; break;
+                case 4: visible = 3; yawRange = 150; pitchMin = 0; pitchMax = 40; radius = .8f; break;
+                case 5: visible = 0; radius = .8f; break;
+                case 6: visible = 4; radius = .8f; break;
+                default: visible = 5; radius = .75f; yawRange = 180; pitchMin = 4; pitchMax = 36; break;
+            }
+            Scenery();
+            if (Stage == 5)
+            {
+                stands.Add(new Vector3(-7, 0, 9)); stands.Add(new Vector3(0, 0, 15)); stands.Add(new Vector3(7, 0, 9));
+                foreach (var s in stands)
+                {
+                    Stall(s + new Vector3(0, 0, 10f), 0, colors[stands.IndexOf(s)]);
+                    var g = new GameObject("standRing").transform; g.SetParent(transform, false); g.position = s + Vector3.up * .05f;
+                    Toy.Part(g, Toy.Prim(PrimitiveType.Cylinder), Ui.Hex("#FFE27A"), Vector3.zero, new Vector3(4.4f, .02f, 4.4f), default, .3f, .9f, false);
+                    Fx3D.Glow(g, Vector3.up * 1.5f, 5, Ui.Gold.A(.6f));
+                    standGlow.Add(g);
+                }
+                Stands();
+            }
+            if (Stage == 6)
+            {
+                var walk = new List<Vector3>();
+                for (int z = 0; z <= 80; z += 2) walk.Add(new Vector3(0, 0, z));
+                Toy.Mesh(transform, Toy.Ribbon(walk, 6, .03f), Toy.Mat(Ui.Hex("#F9E7C4"), .05f));
+            }
+            for (int i = 0; i < visible; i++) Spawn();
+            Aim();
+            need = Stage <= 1 ? new Need(Part.RS, Hint.RightAim, Stages.Aim)
+                : Stage <= 3 ? new Need(Part.RS | Part.R2, Hint.AimShoot, Stages.AimShoot)
+                : Stage == 4 ? new Need(Part.RS | Part.R2, Hint.AimShoot, Stages.AimWide)
+                : Stage == 5 ? new Need(Part.LS, Hint.LeftAny, Stages.WalkToStand)
+                : new Need(Part.LS | Part.RS | Part.R2, Hint.WalkAim, Stages.WalkAim);
+        }
+
+        void Scenery()
+        {
+            Toy.Part(transform, Toy.Prim(PrimitiveType.Cylinder), Ui.Hex("#F4DDB0"), new Vector3(0, -.05f, 0), new Vector3(160, .05f, 160), default, .05f);
+            var rnd = new System.Random(30 + Stage);
+            for (int i = 0; i < 30; i++)
+                Toy.Ball(transform, Ui.Hex("#9ED98A"), new Vector3((float)rnd.NextDouble() * 140 - 70, -.1f, (float)rnd.NextDouble() * 140 - 70), new Vector3(7, .25f, 5), .05f)
+                    .GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            // stalls in a ring round the play area
+            int n = 12;
+            for (int i = 0; i < n; i++)
+            {
+                float a = i * Mathf.PI * 2 / n + .2f;
+                var p = new Vector3(Mathf.Sin(a), 0, Mathf.Cos(a)) * (Stage == 6 ? 26 : 23);
+                if (Stage == 6 && Mathf.Abs(p.x) < 6) continue;
+                Stall(p, a * Mathf.Rad2Deg + 180, colors[i % colors.Length]);
+            }
+            FerrisWheel(new Vector3(30, 0, 48));
+            FerrisWheel(new Vector3(-40, 0, -30));
+            for (int i = 0; i < 36; i++)
+            {
+                float a = (float)rnd.NextDouble() * Mathf.PI * 2, r = 34 + (float)rnd.NextDouble() * 30;
+                Toy.Tree(transform, new Vector3(Mathf.Sin(a) * r, 0, Mathf.Cos(a) * r), 1.6f + (float)rnd.NextDouble(), i % 2 == 0 ? Ui.Hex("#6CC56A") : Ui.Hex("#83D26B"));
+            }
+            for (int i = 0; i < 10; i++) Toy.Cloud(transform, new Vector3(-90 + i * 20, 28 + (i % 3) * 5, 60 + (i % 2) * 30), 5 + i % 3);
+            // bunting between poles
+            for (int k = 0; k < 4; k++)
+            {
+                float a0 = k * Mathf.PI / 2 + .6f;
+                var p0 = new Vector3(Mathf.Sin(a0), 0, Mathf.Cos(a0)) * 17; var p1 = new Vector3(Mathf.Sin(a0 + .9f), 0, Mathf.Cos(a0 + .9f)) * 17;
+                Toy.Part(transform, Toy.Prim(PrimitiveType.Cylinder), Color.white, p0 + Vector3.up * 3, new Vector3(.2f, 3, .2f));
+                Toy.Part(transform, Toy.Prim(PrimitiveType.Cylinder), Color.white, p1 + Vector3.up * 3, new Vector3(.2f, 3, .2f));
+                for (int f = 1; f < 12; f++)
+                {
+                    float t = f / 12f;
+                    var fp = Vector3.Lerp(p0, p1, t) + Vector3.up * (5.6f - Mathf.Sin(t * Mathf.PI) * 1.2f);
+                    var flag = Toy.Part(transform, Toy.Cone(), colors[f % colors.Length], fp, new Vector3(.5f, -.7f, .1f), new Vector3(0, Mathf.Atan2(p1.x - p0.x, p1.z - p0.z) * Mathf.Rad2Deg + 90, 0), .3f, 0, false);
+                }
+            }
+        }
+
+        void Stall(Vector3 p, float facing, Color c)
+        {
+            var t = new GameObject("stall").transform; t.SetParent(transform, false); t.position = p; t.rotation = Quaternion.Euler(0, facing, 0);
+            Toy.Block(t, Color.white, new Vector3(0, .6f, 0), new Vector3(4, 1.2f, 1.6f), 0, .2f);
+            Toy.Block(t, c, new Vector3(0, .62f, .82f), new Vector3(4.05f, .5f, .05f), 0, .02f);
+            foreach (float x in new[] { -1.9f, 1.9f }) Toy.Part(t, Toy.Prim(PrimitiveType.Cylinder), Color.white, new Vector3(x, 1.7f, .7f), new Vector3(.16f, 1.7f, .16f));
+            for (int i = 0; i < 8; i++)
+                Toy.Block(t, i % 2 == 0 ? c : Color.white, new Vector3(-1.75f + i * .5f, 3.3f, .2f), new Vector3(.5f, .14f, 2.2f), 0, .05f).transform.localRotation = Quaternion.Euler(-14, 0, 0);
+            for (int i = 0; i < 8; i++)
+                Toy.Ball(t, i % 2 == 0 ? c : Color.white, new Vector3(-1.75f + i * .5f, 3.02f, 1.32f), new Vector3(.5f, .4f, .2f));
+            Toy.Ball(t, colors[(int)(Mathf.Abs(facing) / 30) % colors.Length], new Vector3(-1.2f, 1.6f, 0), .5f, .7f);
+            Toy.Ball(t, colors[((int)(Mathf.Abs(facing) / 30) + 2) % colors.Length], new Vector3(1.1f, 1.55f, .1f), .45f, .7f);
+        }
+
+        void FerrisWheel(Vector3 p)
+        {
+            var t = new GameObject("wheel").transform; t.SetParent(transform, false); t.position = p;
+            foreach (float x in new[] { -1.2f, 1.2f })
+            {
+                Toy.Block(t, Ui.Hex("#B6C2D9"), new Vector3(x, 6, -2.5f), new Vector3(.5f, 13, .5f), 0, .2f).transform.localRotation = Quaternion.Euler(-20, 0, 0);
+                Toy.Block(t, Ui.Hex("#B6C2D9"), new Vector3(x, 6, 2.5f), new Vector3(.5f, 13, .5f), 0, .2f).transform.localRotation = Quaternion.Euler(20, 0, 0);
+            }
+            var rim = new GameObject("rim").transform; rim.SetParent(t, false); rim.localPosition = new Vector3(0, 12, 0);
+            rim.localRotation = Quaternion.Euler(0, 90, 0);
+            for (int i = 0; i < 24; i++)
+            {
+                float a = i * Mathf.PI * 2 / 24;
+                Toy.Block(rim, Ui.Hex("#FF8FB8"), new Vector3(Mathf.Cos(a) * 10, Mathf.Sin(a) * 10, 0), new Vector3(.4f, 2.7f, .4f), 0, .1f).transform.localRotation = Quaternion.Euler(0, 0, a * Mathf.Rad2Deg);
+                if (i % 3 == 0)
+                {
+                    Toy.Block(rim, Color.white, new Vector3(Mathf.Cos(a) * 5, Mathf.Sin(a) * 5, 0), new Vector3(.18f, 10, .18f), 0, .05f).transform.localRotation = Quaternion.Euler(0, 0, a * Mathf.Rad2Deg + 90);
+                    Toy.Block(rim, colors[i / 3 % colors.Length], new Vector3(Mathf.Cos(a) * 10, Mathf.Sin(a) * 10 - 1, 0), new Vector3(1.3f, 1.1f, 1.3f), 0, .3f);
+                }
+            }
+            rim.gameObject.AddComponent<WheelTurn>();
+        }
+
+        // ---------------------------------------------------------------- balloons
+        void Spawn()
+        {
+            spawned++;
+            Vector3 at;
+            if (Stage == 5)
+            {
+                var s = stands[stand];
+                int k = standPopped + balloons.Count;
+                at = s + new Vector3((k % 4 - 1.5f) * 1.9f, 3.2f + (k % 2) * 1.2f, 6.5f);
+            }
+            else if (Stage == 6)
+            {
+                at = new Vector3(Random.Range(-9f, 9f), Random.Range(2.2f, 4.5f), pos.z + Random.Range(10f, 18f));
+            }
+            else
+            {
+                Vector3 best = Vector3.zero; float bestScore = -1;
+                for (int tries = 0; tries < 12; tries++)
+                {
+                    float y = Random.Range(-yawRange, yawRange), p = Random.Range(pitchMin, pitchMax);
+                    var cand = pos + Vector3.up * 1.5f + Quaternion.Euler(-p, y, 0) * Vector3.forward * (dist + Random.Range(-1.5f, 2f));
+                    float score = 100;
+                    foreach (var b in balloons) score = Mathf.Min(score, (b.basePos - cand).magnitude);
+                    if (Stage >= 4) score += Mathf.Abs(Mathf.DeltaAngle(yaw, y)) * .05f;   // make the child turn
+                    if (score > bestScore) { bestScore = score; best = cand; }
+                }
+                at = best;
+            }
+            var t = new GameObject("balloon").transform;
+            t.SetParent(transform, false);
+            t.position = at;
+            var c = colors[Random.Range(0, colors.Length)];
+            Toy.Part(t, Toy.Prim(PrimitiveType.Sphere), c, Vector3.zero, new Vector3(radius * 2, radius * 2.3f, radius * 2), default, .85f);
+            Toy.Part(t, Toy.Cone(), Color.Lerp(c, Color.black, .15f), new Vector3(0, -radius * 1.15f - .12f, 0), new Vector3(.3f, .22f, .3f), default, .6f, 0, false);
+            Toy.Part(t, Toy.Prim(PrimitiveType.Cylinder), Ui.Hex("#F3F4F6"), new Vector3(0, -radius * 1.15f - .9f, 0), new Vector3(.03f, .75f, .03f), default, .2f, 0, false);
+            Toy.Ball(t, Color.white, new Vector3(-radius * .35f, radius * .55f, -radius * .55f), radius * .35f, .9f).GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            var drift = Stage == 6 ? new Vector3(Random.value < .5f ? -1.2f : 1.2f, 0, 0) : Stage == 7 ? Random.insideUnitSphere * .8f : Vector3.zero;
+            balloons.Add(new Balloon { t = t, basePos = at, drift = drift, r = radius, phase = Random.value * 6 });
+            Ui.Tween(.5f, k => { if (t != null) t.localScale = Vector3.one * Ui.Back(k); }, null, false);
+        }
+
+        void Pop(Balloon b)
+        {
+            Fx3D.Burst(b.t.position, null, 70, 6, .2f);
+            Sound.Play("pop", 1, Random.Range(.9f, 1.15f));
+            Destroy(b.t.gameObject);
+            balloons.Remove(b);
+            Collect();
+            if (Stage == 5)
+            {
+                standPopped++;
+                if (standPopped >= 4 && stand < stands.Count - 1) { stand++; standPopped = 0; Stands(); Sound.Play("ding"); }
+            }
+            else if (spawned < def.goal) Spawn();
+        }
+
+        void Stands()
+        {
+            for (int i = 0; i < standGlow.Count; i++) standGlow[i].gameObject.SetActive(i == stand);
+        }
+
+        // ---------------------------------------------------------------- play
+        public override void Tick(PadState p, float dt)
+        {
+            // walking (stages 6 to 8): the left stick moves where the camera looks
+            if (Stage >= 5)
+            {
+                var m = Quaternion.Euler(0, yaw, 0) * new Vector3(p.ls.x, 0, p.ls.y);
+                pos += m * 3.2f * dt;
+                if (Stage == 6) { pos.x = Mathf.Clamp(pos.x, -2.6f, 2.6f); pos.z = Mathf.Clamp(pos.z, 0, 78); }
+                else { var f = new Vector3(pos.x, 0, pos.z); if (f.magnitude > bound) pos = f.normalized * bound; }
+            }
+            yaw += p.rs.x * 85 * dt;
+            pitch = Mathf.Clamp(pitch + p.rs.y * 55 * dt, -12, 45);
+
+            // float the balloons
+            float t = Time.time;
+            foreach (var b in balloons)
+            {
+                float amt = Stage == 1 ? driftAmt : .3f;
+                b.basePos += b.drift * dt;
+                if (Stage == 6 && Mathf.Abs(b.basePos.x) > 10) b.drift.x = -b.drift.x;
+                if (Stage == 7 && (b.basePos - pos).magnitude > 16) b.drift = -b.drift;
+                b.t.position = b.basePos + new Vector3(Mathf.Sin(t * .7f + b.phase) * amt, Mathf.Sin(t * 1.1f + b.phase) * .25f, 0);
+                b.t.rotation = Quaternion.Euler(0, 0, Mathf.Sin(t + b.phase) * 6);
+            }
+            if (Stage == 6) foreach (var b in balloons.ToArray()) if (b.basePos.z < pos.z - 2) { Destroy(b.t.gameObject); balloons.Remove(b); spawned--; Spawn(); }
+
+            // at a stand in stage 6, the balloons rise as the child arrives
+            bool atStand = false;
+            if (Stage == 5)
+            {
+                atStand = (Flat(stands[stand] - pos)).magnitude < 2.4f;
+                if (atStand && balloons.Count == 0 && standPopped < 4) for (int i = 0; i < 4 - standPopped; i++) Spawn();
+                need = atStand || balloons.Count > 0 && Flat(stands[stand] - pos).magnitude < 4 ? new Need(Part.RS | Part.R2, Hint.AimShoot, Stages.AimShoot) : new Need(Part.LS, Hint.LeftAny, Stages.WalkToStand);
+            }
+
+            Aim();
+            // the magnet pulls the crosshair onto a nearby balloon
+            var tb = Nearest(out float ang);
+            if (tb != null && magnet > 0 && ang < magnet)
+            {
+                var to = tb.t.position - cam.transform.position;
+                float wantYaw = Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg;
+                float wantPitch = Mathf.Atan2(to.y, new Vector2(to.x, to.z).magnitude) * Mathf.Rad2Deg;
+                float rate = def.assist * 160 * (1.1f - ang / magnet) * dt;
+                yaw = Mathf.MoveTowardsAngle(yaw, wantYaw, rate);
+                pitch = Mathf.MoveTowards(pitch, wantPitch, rate);
+                Aim();
+            }
+            onTarget = tb != null && ang < Mathf.Atan2(tb.r * 1.3f, (tb.t.position - cam.transform.position).magnitude) * Mathf.Rad2Deg + 2.5f;
+            target = tb != null ? tb.t.position : Stage == 5 ? stands[stand] + Vector3.up : (Vector3?)null;
+            if (Stage == 5 && !atStand && balloons.Count == 0) target = stands[stand] + Vector3.up;
+
+            if (autoPop)
+            {
+                lookOn = onTarget ? lookOn + dt : 0;
+                if (lookOn > .15f && tb != null) { lookOn = 0; Pop(tb); }
+            }
+            else if (p.r2 >= Pad.TriggerOn && prevR2 < Pad.TriggerOn)
+            {
+                if (onTarget && tb != null) Pop(tb);
+                else { Fx3D.Burst(cam.transform.position + cam.transform.forward * 5, Color.white, 12, 1.5f, .12f); Sound.Play("puff", .6f); }
+            }
+            prevR2 = p.r2;
+            if (done >= def.goal && !complete)
+            {
+                complete = true;
+                for (int i = 0; i < 6; i++) Fx3D.Burst(cam.transform.position + cam.transform.forward * 8 + Random.insideUnitSphere * 4, null, 80, 7, .25f);
+                Sound.Play("confetti");
+            }
+        }
+
+        void Aim()
+        {
+            cam.transform.position = pos + Vector3.up * 1.5f;
+            cam.transform.rotation = Quaternion.Euler(-pitch, yaw, 0);
+            cam.fieldOfView = 60;
+        }
+
+        Balloon Nearest(out float ang)
+        {
+            Balloon best = null; ang = 999;
+            foreach (var b in balloons)
+            {
+                float a = Vector3.Angle(cam.transform.forward, b.t.position - cam.transform.position);
+                if (a < ang) { ang = a; best = b; }
+            }
+            return best;
+        }
+
+        static Vector3 Flat(Vector3 v) { v.y = 0; return v; }
+
+        // ---------------------------------------------------------------- self-test bot
+        bool shotLast;
+        float botRest;
+        int botDone;
+        public override PadState Bot(float dt)
+        {
+            var p = new PadState();
+            // a short pause after each pop, closer to how a child plays (and the screenshots show balloons)
+            if (done != botDone) { botDone = done; botRest = .6f; }
+            if (botRest > 0) { botRest -= dt; return p; }
+            if (Stage == 5 && balloons.Count == 0)
+            {
+                var to = Flat(stands[stand] - pos);
+                float wy = Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg;
+                p.rs.x = Mathf.Clamp(Mathf.DeltaAngle(yaw, wy) / 25, -1, 1);
+                var local = Quaternion.Euler(0, -yaw, 0) * to.normalized;
+                if (to.magnitude > 1.2f) p.ls = new Vector2(local.x, local.z).normalized;
+                return p;
+            }
+            if (Stage == 6) p.ls = new Vector2(0, .4f);
+            var b = Nearest(out float ang);
+            if (b == null) return p;
+            var d = b.t.position - cam.transform.position;
+            float wantYaw = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg;
+            float wantPitch = Mathf.Atan2(d.y, new Vector2(d.x, d.z).magnitude) * Mathf.Rad2Deg;
+            p.rs = new Vector2(Mathf.Clamp(Mathf.DeltaAngle(yaw, wantYaw) / 12, -1, 1), Mathf.Clamp((wantPitch - pitch) / 12, -1, 1));
+            if (onTarget && !autoPop) { p.r2 = shotLast ? 0 : 1; shotLast = !shotLast; }
+            else shotLast = false;
+            return p;
+        }
+    }
+
+    public class WheelTurn : MonoBehaviour
+    {
+        void Update() => transform.Rotate(0, 0, 8 * Time.deltaTime, Space.Self);
+    }
+}

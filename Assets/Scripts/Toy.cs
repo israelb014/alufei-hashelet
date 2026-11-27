@@ -1,0 +1,327 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+
+namespace Alufei
+{
+    /// Soft, rounded, pastel 3D pieces built from code: the toy look of the three worlds.
+    public static class Toy
+    {
+        static Material litBase, litEmit, unlitBase, unlitTrans, skyBase;
+        static readonly Dictionary<string, Material> mats = new Dictionary<string, Material>();
+        static readonly Dictionary<string, Mesh> meshes = new Dictionary<string, Mesh>();
+
+        public static Material Mat(Color c, float smooth = .35f, float emit = 0)
+        {
+            string key = ColorUtility.ToHtmlStringRGBA(c) + smooth + "_" + emit;
+            if (mats.TryGetValue(key, out var m) && m != null) return m;
+            litBase ??= Resources.Load<Material>("Materials/Lit");
+            litEmit ??= Resources.Load<Material>("Materials/LitEmit");
+            m = new Material(emit > 0 ? litEmit : litBase) { name = key };
+            m.SetColor("_BaseColor", c);
+            m.SetFloat("_Smoothness", smooth);
+            if (emit > 0)
+            {
+                m.EnableKeyword("_EMISSION");
+                m.SetColor("_EmissionColor", c * emit);
+                m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+            }
+            mats[key] = m;
+            return m;
+        }
+
+        public static Material Unlit(Color c, Texture tex = null, bool transparent = false)
+        {
+            unlitBase ??= Resources.Load<Material>("Materials/Unlit");
+            unlitTrans ??= Resources.Load<Material>("Materials/UnlitTransparent");
+            var m = new Material(transparent ? unlitTrans : unlitBase);
+            m.SetColor("_BaseColor", c);
+            if (tex != null) m.SetTexture("_BaseMap", tex);
+            if (transparent)
+            {
+                m.SetFloat("_Surface", 1); m.SetFloat("_Blend", 0);
+                m.SetOverrideTag("RenderType", "Transparent");
+                m.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha); m.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
+                m.SetInt("_ZWrite", 0);
+                m.renderQueue = 3000;
+                m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            }
+            return m;
+        }
+
+        public static Mesh Prim(PrimitiveType t)
+        {
+            string key = t.ToString();
+            if (meshes.TryGetValue(key, out var m)) return m;
+            var go = GameObject.CreatePrimitive(t);
+            m = go.GetComponent<MeshFilter>().sharedMesh;
+            Object.Destroy(go);
+            meshes[key] = m;
+            return m;
+        }
+
+        public static GameObject Part(Transform parent, Mesh mesh, Color c, Vector3 pos, Vector3 scale, Vector3 euler = default, float smooth = .35f, float emit = 0, bool shadows = true)
+        {
+            var go = new GameObject(mesh.name);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.transform.localScale = scale;
+            go.transform.localRotation = Quaternion.Euler(euler);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var mr = go.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = Mat(c, smooth, emit);
+            mr.shadowCastingMode = shadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
+            return go;
+        }
+
+        public static GameObject Ball(Transform p, Color c, Vector3 pos, float d, float smooth = .35f) => Part(p, Prim(PrimitiveType.Sphere), c, pos, Vector3.one * d, default, smooth);
+        public static GameObject Ball(Transform p, Color c, Vector3 pos, Vector3 size, float smooth = .35f) => Part(p, Prim(PrimitiveType.Sphere), c, pos, size, default, smooth);
+
+        // ---------------------------------------------------------------- procedural meshes
+        /// A box with rounded edges: the base of every toy-like block.
+        public static Mesh RoundBox(float r = .18f, int seg = 4)
+        {
+            string key = "rbox" + r + seg;
+            if (meshes.TryGetValue(key, out var m)) return m;
+            // a unit sphere-ish cube: push each cube vertex out to a rounded box of size 1
+            var verts = new List<Vector3>(); var norms = new List<Vector3>(); var tris = new List<int>();
+            int n = seg * 2 + 2;
+            Vector3[] faces = { Vector3.right, Vector3.left, Vector3.up, Vector3.down, Vector3.forward, Vector3.back };
+            foreach (var f in faces)
+            {
+                Vector3 u = f.y != 0 ? Vector3.right : Vector3.up;
+                Vector3 v = Vector3.Cross(f, u);
+                int start = verts.Count;
+                for (int i = 0; i <= n; i++)
+                    for (int j = 0; j <= n; j++)
+                    {
+                        Vector3 p = f * .5f + u * (i / (float)n - .5f) + v * (j / (float)n - .5f);
+                        Vector3 inner = new Vector3(Mathf.Clamp(p.x, -.5f + r, .5f - r), Mathf.Clamp(p.y, -.5f + r, .5f - r), Mathf.Clamp(p.z, -.5f + r, .5f - r));
+                        Vector3 nn = (p - inner).normalized;
+                        if (nn == Vector3.zero) nn = f;
+                        verts.Add(inner + nn * r);
+                        norms.Add(nn);
+                    }
+                for (int i = 0; i < n; i++)
+                    for (int j = 0; j < n; j++)
+                    {
+                        int a = start + i * (n + 1) + j, b = a + 1, c = a + n + 1, d = c + 1;
+                        tris.AddRange(new[] { a, c, b, b, c, d });
+                    }
+            }
+            m = new Mesh { name = "roundbox" };
+            m.SetVertices(verts); m.SetNormals(norms); m.SetTriangles(tris, 0);
+            // fix winding where needed
+            var t = m.triangles; var vs = m.vertices;
+            for (int i = 0; i < t.Length; i += 3)
+            {
+                var nrm = Vector3.Cross(vs[t[i + 1]] - vs[t[i]], vs[t[i + 2]] - vs[t[i]]);
+                if (Vector3.Dot(nrm, vs[t[i]]) < 0) { int k = t[i + 1]; t[i + 1] = t[i + 2]; t[i + 2] = k; }
+            }
+            m.triangles = t;
+            m.RecalculateBounds();
+            meshes[key] = m;
+            return m;
+        }
+
+        public static GameObject Block(Transform p, Color c, Vector3 pos, Vector3 size, float yaw = 0, float r = .18f)
+        {
+            float minS = Mathf.Min(size.x, Mathf.Min(size.y, size.z));
+            float rr = Mathf.Clamp(r / Mathf.Max(.01f, minS), .02f, .49f);
+            return Part(p, RoundBox(Mathf.Round(rr * 20) / 20f), c, pos, size, new Vector3(0, yaw, 0));
+        }
+
+        /// A puffy five-point star, thick enough to read from any side.
+        public static Mesh Star()
+        {
+            if (meshes.TryGetValue("star", out var m)) return m;
+            var v = new List<Vector3>(); var tri = new List<int>();
+            int pts = 10;
+            float depth = .22f;
+            v.Add(new Vector3(0, 0, depth)); v.Add(new Vector3(0, 0, -depth));
+            for (int i = 0; i < pts; i++)
+            {
+                float a = Mathf.PI / 2 + i * Mathf.PI * 2 / pts;
+                float r = i % 2 == 0 ? .5f : .23f;
+                v.Add(new Vector3(Mathf.Cos(a) * r, Mathf.Sin(a) * r, 0));
+            }
+            for (int i = 0; i < pts; i++)
+            {
+                int a = 2 + i, b = 2 + (i + 1) % pts;
+                tri.AddRange(new[] { 0, b, a, 1, a, b });
+            }
+            // flat-shade by splitting
+            var fv = new List<Vector3>(); var ft = new List<int>();
+            for (int i = 0; i < tri.Count; i++) { fv.Add(v[tri[i]]); ft.Add(i); }
+            m = new Mesh { name = "star" };
+            m.SetVertices(fv); m.SetTriangles(ft, 0);
+            m.RecalculateNormals(); m.RecalculateBounds();
+            meshes["star"] = m;
+            return m;
+        }
+
+        /// A traffic cone: a lathed shape, wide at the base.
+        public static Mesh Cone()
+        {
+            if (meshes.TryGetValue("cone", out var m)) return m;
+            var v = new List<Vector3>(); var t = new List<int>();
+            int seg = 16;
+            v.Add(new Vector3(0, 1, 0));
+            for (int i = 0; i < seg; i++) { float a = i * Mathf.PI * 2 / seg; v.Add(new Vector3(Mathf.Cos(a) * .5f, 0, Mathf.Sin(a) * .5f)); }
+            for (int i = 0; i < seg; i++) t.AddRange(new[] { 0, 1 + (i + 1) % seg, 1 + i });
+            var fv = new List<Vector3>(); var ft = new List<int>();
+            for (int i = 0; i < t.Count; i++) { fv.Add(v[t[i]]); ft.Add(i); }
+            m = new Mesh { name = "cone" };
+            m.SetVertices(fv); m.SetTriangles(ft, 0); m.RecalculateNormals(); m.RecalculateBounds();
+            meshes["cone"] = m;
+            return m;
+        }
+
+        /// A flat ribbon along a path (roads, garden paths), with v running along the length.
+        public static Mesh Ribbon(IList<Vector3> pts, float width, float y = .02f, bool closed = false, float uvScale = .1f)
+        {
+            var v = new List<Vector3>(); var uv = new List<Vector2>(); var t = new List<int>();
+            float dist = 0;
+            int n = pts.Count;
+            for (int i = 0; i < n; i++)
+            {
+                Vector3 prev = pts[closed ? (i - 1 + n) % n : Mathf.Max(0, i - 1)], next = pts[closed ? (i + 1) % n : Mathf.Min(n - 1, i + 1)];
+                Vector3 dir = (next - prev); dir.y = 0; dir.Normalize();
+                Vector3 side = new Vector3(dir.z, 0, -dir.x);
+                if (i > 0) dist += Vector3.Distance(pts[i], pts[i - 1]);
+                v.Add(pts[i] - side * width / 2 + Vector3.up * y);
+                v.Add(pts[i] + side * width / 2 + Vector3.up * y);
+                uv.Add(new Vector2(0, dist * uvScale)); uv.Add(new Vector2(1, dist * uvScale));
+            }
+            int segs = closed ? n : n - 1;
+            for (int i = 0; i < segs; i++)
+            {
+                int a = i * 2, b = ((i + 1) % n) * 2;
+                t.AddRange(new[] { a, b, a + 1, a + 1, b, b + 1 });
+            }
+            var m = new Mesh { name = "ribbon" };
+            if (v.Count > 65000) m.indexFormat = IndexFormat.UInt32;
+            m.SetVertices(v); m.SetUVs(0, uv); m.SetTriangles(t, 0);
+            m.RecalculateNormals(); m.RecalculateBounds();
+            return m;
+        }
+
+        public static GameObject Mesh(Transform p, Mesh mesh, Material mat, bool receive = true)
+        {
+            var go = new GameObject(mesh.name);
+            go.transform.SetParent(p, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var mr = go.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = mat;
+            mr.receiveShadows = receive;
+            mr.shadowCastingMode = ShadowCastingMode.Off;
+            return go;
+        }
+
+        /// A texture of vertical stripes, for awnings, roads and curbs.
+        public static Texture2D Stripes(Color[] cols, int w = 64, int h = 4)
+        {
+            var t = new Texture2D(w, h, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Bilinear };
+            var px = new Color[w * h];
+            for (int x = 0; x < w; x++) for (int y = 0; y < h; y++) px[y * w + x] = cols[x * cols.Length / w];
+            t.SetPixels(px); t.Apply();
+            return t;
+        }
+
+        public static Material TexLit(Texture tex, float smooth = .3f)
+        {
+            litBase ??= Resources.Load<Material>("Materials/Lit");
+            var m = new Material(litBase);
+            m.SetTexture("_BaseMap", tex);
+            m.SetColor("_BaseColor", Color.white);
+            m.SetFloat("_Smoothness", smooth);
+            return m;
+        }
+
+        // ---------------------------------------------------------------- scenery
+        public static void Tree(Transform p, Vector3 pos, float size, Color leaves)
+        {
+            var t = new GameObject("tree").transform; t.SetParent(p, false); t.localPosition = pos;
+            Part(t, Prim(PrimitiveType.Cylinder), Ui.Hex("#9C6B4A"), new Vector3(0, size * .6f, 0), new Vector3(size * .28f, size * .6f, size * .28f));
+            Ball(t, leaves, new Vector3(0, size * 1.55f, 0), size * 1.5f, .1f);
+            Ball(t, Color.Lerp(leaves, Color.white, .12f), new Vector3(size * .45f, size * 1.95f, size * .1f), size * .95f, .1f);
+            Ball(t, Color.Lerp(leaves, Color.black, .08f), new Vector3(-size * .5f, size * 1.35f, -size * .2f), size * 1.0f, .1f);
+        }
+
+        public static void Bush(Transform p, Vector3 pos, float size, Color c, Color? flower = null)
+        {
+            var t = new GameObject("bush").transform; t.SetParent(p, false); t.localPosition = pos;
+            Ball(t, c, new Vector3(0, size * .4f, 0), new Vector3(size * 1.3f, size, size * 1.3f), .1f);
+            Ball(t, Color.Lerp(c, Color.white, .1f), new Vector3(size * .45f, size * .3f, size * .2f), size * .8f, .1f);
+            Ball(t, Color.Lerp(c, Color.black, .06f), new Vector3(-size * .4f, size * .3f, -size * .2f), size * .85f, .1f);
+            if (flower.HasValue)
+                for (int i = 0; i < 5; i++)
+                {
+                    float a = i * 1.3f;
+                    Ball(t, flower.Value, new Vector3(Mathf.Cos(a) * size * .55f, size * (.5f + .25f * Mathf.Sin(a * 2)), Mathf.Sin(a) * size * .55f), size * .22f, .5f);
+                }
+        }
+
+        public static void Flower(Transform p, Vector3 pos, Color c)
+        {
+            Part(p, Prim(PrimitiveType.Cylinder), Ui.Hex("#5DBB63"), pos + new Vector3(0, .15f, 0), new Vector3(.05f, .15f, .05f), default, .2f, 0, false);
+            Ball(p, c, pos + new Vector3(0, .34f, 0), .22f, .5f);
+            Ball(p, Ui.Hex("#FFE066"), pos + new Vector3(0, .36f, 0), .1f, .5f);
+        }
+
+        public static void Cloud(Transform p, Vector3 pos, float s)
+        {
+            var t = new GameObject("cloud").transform; t.SetParent(p, false); t.localPosition = pos;
+            var c = Color.white;
+            foreach (var (x, y, d) in new[] { (0f, 0f, 1.4f), (.9f, -.1f, 1f), (-.9f, -.15f, 1.05f), (.3f, .4f, 1f) })
+            {
+                var b = Ball(t, c, new Vector3(x * s, y * s, 0), d * s, .05f);
+                b.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
+            }
+        }
+
+        /// Sky, sun, soft ambient light, gentle fog: the warm look shared by the three worlds.
+        public static Light Environment(Color sky, Color horizon, Color ground, Color fog, float fogStart, float fogEnd, Vector3 sun)
+        {
+            skyBase ??= Resources.Load<Material>("Materials/Sky");
+            var sm = new Material(skyBase);
+            sm.SetColor("_SkyTint", sky);
+            sm.SetColor("_GroundColor", ground);
+            RenderSettings.skybox = sm;
+            RenderSettings.ambientMode = AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = Color.Lerp(sky, Color.white, .35f);
+            RenderSettings.ambientEquatorColor = horizon;
+            RenderSettings.ambientGroundColor = ground;
+            RenderSettings.fog = true;
+            RenderSettings.fogMode = FogMode.Linear;
+            RenderSettings.fogColor = fog;
+            RenderSettings.fogStartDistance = fogStart;
+            RenderSettings.fogEndDistance = fogEnd;
+            var lgo = new GameObject("Sun");
+            var l = lgo.AddComponent<Light>();
+            l.type = LightType.Directional;
+            l.color = Ui.Hex("#FFF1D6");
+            l.intensity = 1.25f;
+            l.shadows = LightShadows.Soft;
+            l.shadowStrength = .55f;
+            lgo.transform.rotation = Quaternion.Euler(sun);
+            return l;
+        }
+
+        public static Camera WorldCamera(Transform parent, float fov = 55)
+        {
+            var go = new GameObject("WorldCamera");
+            go.transform.SetParent(parent, false);
+            var c = go.AddComponent<Camera>();
+            c.fieldOfView = fov;
+            c.nearClipPlane = .1f; c.farClipPlane = 260;
+            c.clearFlags = CameraClearFlags.Skybox;
+            c.depth = 0;
+            var d = go.AddComponent<UniversalAdditionalCameraData>();
+            d.renderPostProcessing = true;
+            d.antialiasing = AntialiasingMode.None;
+            return c;
+        }
+    }
+}
