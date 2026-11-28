@@ -38,7 +38,7 @@ M = {
     'grey': mat('PadGrey', (.09, .1, .13), .35),
     'symbol': mat('PadSymbol', (.55, .58, .64), .4),
     'light': mat('PadLight', (.35, .55, 1.0), .2, emit=(.3, .5, 1)),
-    'skin': mat('Skin', (.98, .72, .55), .55),
+    'skin': mat('Skin', (.96, .74, .6), .5),
     'nail': mat('Nail', (1.0, .88, .82), .3),
 }
 
@@ -177,6 +177,20 @@ def capsule(name, length, radius, material, parent=None, taper=1.0):
     return o
 
 
+def capsule_between(name, a, b, radius, material, parent=None):
+    """A rounded rod from a to b (world coordinates)."""
+    bm = bmesh.new()
+    bmesh.ops.create_uvsphere(bm, u_segments=20, v_segments=14, radius=radius)
+    L = (b - a).length
+    for v in bm.verts:
+        if v.co.z > 0:
+            v.co.z += L
+    q = Vector((0, 0, 1)).rotation_difference((b - a).normalized())
+    bmesh.ops.rotate(bm, verts=bm.verts, cent=Vector(), matrix=q.to_matrix())
+    bmesh.ops.translate(bm, verts=bm.verts, vec=a)
+    return new_obj(name, bm, material, parent)
+
+
 def tube(name, pts, width, material, parent=None, closed=False):
     cu = bpy.data.curves.new(name, 'CURVE')
     cu.dimensions = '3D'
@@ -202,27 +216,37 @@ def tube(name, pts, width, material, parent=None, closed=False):
 # ---------------------------------------------------------------- the controller
 root = empty('Pad', Vector((0, 0, 0)))
 
-left = path((CX, 196), [
-    ((560, 196), (470, 180), (400, 186)),
-    ((330, 192), (286, 226), (270, 300)),
-    ((250, 390), (222, 560), (214, 690)),
-    ((206, 800), (238, 880), (320, 892)),
-    ((392, 902), (432, 860), (456, 800)),
-    ((486, 724), (530, 676), (600, 664)),
-    ((650, 656), (680, 652), (CX, 652)),
+# body outline (left half, from the top centre round the left handle back to the notch between the handles):
+# a wide top, long rounded handles going down and a little outwards
+left = path((CX, 182), [
+    ((560, 178), (420, 170), (330, 178)),
+    ((250, 186), (190, 226), (176, 320)),
+    ((166, 440), (156, 560), (150, 680)),
+    ((144, 800), (150, 900), (200, 935)),
+    ((250, 968), (330, 968), (380, 920)),
+    ((420, 870), (450, 800), (500, 745)),
+    ((560, 690), (630, 676), (CX, 674)),
 ], 12)
 outline = left[:-1] + list(reversed(mirror_x(left)))[1:-1]
 outline = list(reversed(outline))   # counter-clockwise in model space (y flips)
-body = slab('Body', outline, -.42, 0, M['white'], root, bev=.075, seg=6)
+body = slab('Body', outline, -.42, 0, M['white'], root, bev=.085, seg=6)
 
-bl = path((CX, 420), [
-    ((640, 420), (520, 402), (470, 440)),
-    ((430, 470), (440, 560), (470, 640)),
-    ((492, 700), (520, 690), (600, 666)),
-    ((650, 656), (680, 652), (CX, 652)),
+# the dark section: between and below the sticks, running down the inner side of each handle
+bl = path((CX, 426), [
+    ((600, 426), (470, 424), (430, 456)),
+    ((404, 490), (404, 560), (414, 640)),
+    ((428, 720), (410, 820), (372, 900)),
+    ((382, 906), (392, 902), (400, 890)),
+    ((430, 840), (456, 790), (500, 745)),
+    ((560, 690), (630, 678), (CX, 676)),
 ], 10)
 black_outline = list(reversed(bl[:-1] + list(reversed(mirror_x(bl)))[1:-1]))
-slab('Panel', black_outline, -.02, .03, M['black'], root, bev=.02)
+slab('Panel', black_outline, -.02, .028, M['black'], root, bev=.018)
+# a speaker grille and a little light between the sticks (no logo)
+for i in range(-3, 4):
+    for j in range(2):
+        cylinder('PanelDot%d%d' % (i + 3, j), .009, .02, .034, M['grey'], tuple(P(CX + i * 18 + (j * 9), 470 + j * 16)[:2]), seg=10, parent=root, bev=0)
+slab('PanelLight', [(672, 640), (728, 640), (728, 652), (672, 652)], .02, .035, M['light'], root, bev=.004)
 
 tp = path((520, 196), [((520, 196), (880, 196), (880, 196)),
                        ((876, 286), (866, 370), (820, 406)),
@@ -245,9 +269,10 @@ cylinder('DpadDish', .27, -.03, .012, M['white'], tuple(P(396, 330)[:2]), parent
 cylinder('FaceDish', .3, -.03, .012, M['white'], tuple(P(1004, 330)[:2]), parent=root, bev=.03)
 
 # sticks: a dark well and a stick that tilts round a pivot below the surface
-STICK_R = 66 * S
-for side, name, px in ((-1, 'L', 556), (1, 'R', 844)):
-    c = P(px, 548)
+STICK_R = 70 * S
+STICK_L, STICK_R_X, STICK_Y = 525, 875, 545   # 350 apart, 65 below the drawing's centre (MirrorPad reads these)
+for side, name, px in ((-1, 'L', STICK_L), (1, 'R', STICK_R_X)):
+    c = P(px, STICK_Y)
     cylinder('Well' + name, STICK_R + .06, -.01, .035, M['grey'], (c.x, c.y), parent=root, bev=.02)
     piv = empty('Stick' + name, Vector((c.x, c.y, -.12)), root)
     cylinder('Shaft' + name, .05, -.12, .12, M['grey'], (c.x, c.y), parent=piv, bev=0)
@@ -293,7 +318,7 @@ for name, px in (('Create', 486), ('Options', 914)):
     for v in bm.verts:
         v.co = Vector((c.x + v.co.x * .035, c.y + v.co.y * .065, .02 + v.co.z * .03))
     new_obj('BtnCap' + name, bm, M['white'], piv)
-hc = P(CX, 560)
+hc = P(CX, 575)
 home = empty('BtnHome', Vector((hc.x, hc.y, 0)), root)
 cylinder('BtnCapHome', .065, .0, .055, M['grey'], (hc.x, hc.y), parent=home, bev=.02)
 tube('SymHome', [(hc.x + .025 * math.cos(a), hc.y + .025 * math.sin(a), .057) for a in [i * math.pi * 2 / 24 for i in range(24)]], .006, M['symbol'], home, closed=True)
@@ -319,28 +344,69 @@ for side, name in ((-1, 'L'), (1, 'R')):
     o = new_obj('TriggerCap' + name, bm, M['black'], hinge)
     bevel(o, .05, 4)
 
-# ---------------------------------------------------------------- cartoon hands (mittens), seen from the child
+# ---------------------------------------------------------------- cartoon hands, seen from the child
+# The palm holds the handle from below and from the outside, the thumb rests on top of its stick and the other
+# fingers wrap under the handle, so only their tips show at its inner edge.
+def meta_hand(name, balls, caps, material, parent):
+    """One smooth cartoon hand from metaballs (balls: centre, radius; capsules: a, b, radius), turned into a mesh."""
+    mb = bpy.data.metaballs.new(name)
+    mb.resolution = .025
+    mb.render_resolution = .025
+    mb.threshold = .6
+    o = bpy.data.objects.new(name, mb)
+    bpy.context.collection.objects.link(o)
+    for c, r in balls:
+        e = mb.elements.new()
+        e.type = 'BALL'
+        e.co = c
+        e.radius = r
+    for a, b, r in caps:
+        e = mb.elements.new()
+        e.type = 'CAPSULE'
+        e.co = (a + b) / 2
+        e.radius = r
+        e.size_x = (b - a).length / 2
+        e.rotation = Vector((1, 0, 0)).rotation_difference((b - a).normalized())
+    o.data.materials.append(material)
+    bpy.context.view_layer.objects.active = o
+    for x in bpy.context.selected_objects:
+        x.select_set(False)
+    o.select_set(True)
+    bpy.ops.object.convert(target='MESH')
+    m = bpy.context.view_layer.objects.active
+    m.name = name
+    m.select_set(False)
+    for f in m.data.polygons:
+        f.use_smooth = True
+    attach(m, parent)
+    return m
+
+
 for side, name in ((-1, 'L'), (1, 'R')):
-    sx = lambda x: CX + side * (CX - x) * -1 if side > 0 else x
     def X(px):
         return px if side < 0 else 2 * CX - px
-    hand = root
-    # a chubby rounded palm over the grip, the soft pad at the thumb's base, a short wrist going down out of view
-    ellipsoid('Palm' + name, P(X(350), 905, .03), (.4, .47, .25), M['skin'], hand, rot=(0, 0, side * -.3))
-    ellipsoid('PalmThenar' + name, P(X(415), 820, .1), (.2, .24, .15), M['skin'], hand, rot=(0, 0, side * -.5))
-    ellipsoid('Wrist' + name, P(X(330), 1135, -.04), (.28, .46, .2), M['skin'], hand)
-    # four plump fingers wrapping round the outside of the grip
-    for i, (fx, fy) in enumerate([(214, 668), (200, 735), (204, 802), (222, 866)]):
-        ellipsoid('Finger%s%d' % (name, i), P(X(fx), fy, -.07), (.15, .082, .12), M['skin'], hand, rot=(0, 0, side * (.25 - i * .12)))
-    # thumb: pivot at its base, modelled along +Y; the game points its tip at the stick cap
-    base = P(X(445), 780, .1)
+    def Q(px, py, z):
+        return P(X(px), py, z)
+    # palm round the outer bottom of the handle, the soft mound at the thumb's base, the back of the hand and the
+    # wrist leaving the picture at the bottom corner, and the fingers wrapped under the handle (tips at its inner edge)
+    balls = [(Q(150, 830, -.12), .54), (Q(185, 960, -.2), .48), (Q(214, 712, .04), .27), (Q(250, 770, -.05), .26)]
+    caps = [(Q(165, 1000, -.26), Q(70, 1330, -.32), .5), (Q(205, 760, -.02), Q(240, 700, .05), .2)]
+    # three plump fingers under the handle; their round tips show at its inner edge
+    for i, (fy, inner) in enumerate([(775, 486), (852, 440), (922, 400)]):
+        r = .15 - i * .012
+        caps.append((Q(190, fy + 20, -.42), Q(inner - 20, fy + 4, -.38), r))
+        balls.append((Q(inner + 6, fy - 4, -.3), r * 1.08))
+    meta_hand('Palm' + name, balls, caps, M['skin'], root)
+    # thumb: pivot at its base (inside the mound), modelled along +Y; the game points its tip at the stick cap
+    base = Q(222, 760, .12)
     tb = empty('Thumb' + name, base, root)
-    th = capsule('ThumbMesh' + name, .6, .105, M['skin'], tb, taper=.92)
-    ellipsoid('Nail' + name, Vector((0, .5, .085)), (.065, .075, .022), M['nail'], tb, local=True)
-    # index finger: rests on the trigger, visible when the pad turns to show its top edge
-    ib = empty('Index' + name, P(X(300), 330, -.34), root)
-    capsule('IndexMesh' + name, .6, .085, M['skin'], ib, taper=.95)
-    ellipsoid('IndexNail' + name, Vector((0, .54, .055)), (.045, .055, .018), M['nail'], ib, local=True)
+    th = capsule('ThumbMesh' + name, .8, .158, M['skin'], tb, taper=.82)
+    ellipsoid('Nail' + name, Vector((0, .655, .124)), (.085, .1, .026), M['nail'], tb, local=True)
+    # index finger: under the trigger, pointing inwards; seen only when the pad turns to show its top edge
+    ib = empty('Index' + name, Q(280, 104, -.27), root)
+    ib.rotation_euler = (0, 0, math.radians(-90 if side < 0 else 90))
+    capsule('IndexMesh' + name, .55, .085, M['skin'], ib, taper=.95)
+    ellipsoid('IndexNail' + name, Vector((0, .48, .06)), (.047, .058, .019), M['nail'], ib, local=True)
 
 # thumbs up (right hand), shown at the end of a stage
 tu = empty('ThumbsUp', P(1080, 760, .25), root)
@@ -362,29 +428,60 @@ bpy.ops.export_scene.fbx(filepath=OUT, use_selection=False, object_types={'EMPTY
 print('EXPORTED', OUT)
 
 if PREVIEW:
-    cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam'))
-    bpy.context.collection.objects.link(cam)
-    cam.location = (0, -1.2, 7)
-    cam.rotation_euler = (math.radians(10), 0, 0)
-    cam.data.lens = 70
-    bpy.context.scene.camera = cam
-    for (loc, e) in (((2, -2, 5), 600), ((-3, 1, 4), 250)):
+    # previews as the game shows it: a camera looking down at the controller tilted 14 degrees (top edge away),
+    # and the trigger view (tilted the other way); the thumbs are aimed at the sticks as the game does
+    for o in list(bpy.data.objects):
+        if o.name in ('ThumbsUp', 'Fist', 'ThumbUp', 'ThumbUpNail') or o.name.startswith('Knuckle'):
+            o.hide_render = True
+    bpy.context.view_layer.update()
+    for name, sxp in (('L', STICK_L), ('R', STICK_R_X)):
+        t = bpy.data.objects['Thumb' + name]
+        target = P(sxp + (-18 if name == 'L' else 18), STICK_Y + 22, .27)
+        d = target - t.matrix_world.translation
+        t.rotation_euler = Vector((0, 1, 0)).rotation_difference(d.normalized()).to_euler()
+        t.scale = (1, d.length / .8, 1)
+    def mk(name, rgb, rough, emit=0):
+        m = bpy.data.materials.get(name)
+        b = m.node_tree.nodes['Principled BSDF']
+        b.inputs['Base Color'].default_value = (*rgb, 1)
+        b.inputs['Roughness'].default_value = rough
+        b.inputs['Coat Weight'].default_value = .5 if name.startswith('Pad') else 0
+        b.inputs['Subsurface Weight'].default_value = .25 if name in ('Skin', 'Nail') else 0
+    for o in bpy.data.objects:
+        if o.type == 'MESH' and (o.name.startswith('BtnCap') and o.name not in ('BtnCapCreate', 'BtnCapOptions') or o.name.startswith('DpadKey')):
+            o.data.materials[0] = M['grey']
+    mk('PadWhite', (.9, .91, .94), .18); mk('PadBlack', (.03, .035, .05), .2); mk('Skin', (.93, .6, .44), .42); mk('Nail', (1, .8, .72), .3)
+    w = bpy.data.worlds.new('w')
+    w.use_nodes = True
+    w.node_tree.nodes['Background'].inputs[0].default_value = (.03, .04, .08, 1)
+    w.node_tree.nodes['Background'].inputs[1].default_value = .5
+    bpy.context.scene.world = w
+    for (loc, e, sz) in (((-3, -4, 8), 1600, 5), ((4, -2, 6), 600, 4), ((0, 5, 4), 500, 3)):
         l = bpy.data.objects.new('l', bpy.data.lights.new('l', 'AREA'))
         l.data.energy = e
-        l.data.size = 3
+        l.data.size = sz
         l.location = loc
         l.rotation_euler = (Vector((0, 0, 0)) - Vector(loc)).to_track_quat('-Z', 'Y').to_euler()
         bpy.context.collection.objects.link(l)
-    w = bpy.data.worlds.new('w')
-    w.use_nodes = True
-    w.node_tree.nodes['Background'].inputs[0].default_value = (.05, .07, .16, 1)
-    w.node_tree.nodes['Background'].inputs[1].default_value = .8
-    bpy.context.scene.world = w
     sc = bpy.context.scene
     sc.render.engine = 'CYCLES'
-    sc.cycles.samples = 24
+    sc.cycles.samples = 40
+    sc.cycles.use_denoising = True
     sc.cycles.device = 'CPU'
-    sc.render.resolution_x, sc.render.resolution_y = 1000, 800
-    sc.render.filepath = PREVIEW
-    bpy.ops.render.render(write_still=True)
-    print('PREVIEW', PREVIEW)
+    sc.view_settings.view_transform = 'Standard'
+    sc.view_settings.look = 'Medium High Contrast'
+    sc.view_settings.exposure = -1.2
+    sc.render.resolution_x, sc.render.resolution_y = 1000, 950
+    cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam'))
+    bpy.context.collection.objects.link(cam)
+    sc.camera = cam
+    cam.data.lens = 70
+    padroot = bpy.data.objects['Pad']
+    cam.location = (0, -.2, 9)
+    cam.rotation_euler = (0, 0, 0)
+    for tag, tilt in (('', 30), ('_trigger', -38)):
+        # as in the game: the controller turns round its left-right axis (top edge away for positive tilt)
+        padroot.rotation_euler = (math.radians(-tilt), 0, 0)
+        sc.render.filepath = PREVIEW.replace('.png', tag + '.png')
+        bpy.ops.render.render(write_still=True)
+        print('PREVIEW', sc.render.filepath)

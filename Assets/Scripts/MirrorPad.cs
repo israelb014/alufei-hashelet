@@ -17,7 +17,8 @@ namespace Alufei
         public const int Layer = 6;
         const float U = 400;   // pad units per model unit
         /// The box the drawing needs, in pad units around its centre (hands may run off the bottom).
-        public static readonly Rect Base = new Rect(-600, -500, 1200, 900);
+        public static readonly Rect Base = new Rect(-620, -560, 1240, 900);
+        const float StickSep = 350, StickDrop = 65;   // as built by tools/make_pad3d.py
         /// The area the 3D camera renders, in pad units.
         static readonly Rect View = new Rect(-800, -760, 1600, 1520);
 
@@ -152,7 +153,7 @@ namespace Alufei
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = new Color(0, 0, 0, 0);
             cam.cullingMask = 1 << Layer;
-            cam.fieldOfView = 16;
+            cam.fieldOfView = 24;   // a little perspective: the handles come towards the child, as in the mockups
             cam.nearClipPlane = 1; cam.farClipPlane = 40;
             cam.depth = -5;
             var data = camGo.AddComponent<UniversalAdditionalCameraData>();
@@ -183,7 +184,7 @@ namespace Alufei
                 return l;
             }
             // soft studio lighting: warm key from the upper left, cool fill, a rim from behind for the plastic edges
-            key = Make("PadKey", new Color(1f, .96f, .9f), 1.15f, new Vector3(50, 30, 0), true);
+            key = Make("PadKey", new Color(1f, .97f, .92f), 1.3f, new Vector3(50, 30, 0), true);
             fill = Make("PadFill", new Color(.75f, .85f, 1f), .45f, new Vector3(20, -140, 0), false);
             rim = Make("PadRim", Color.white, .45f, new Vector3(-35, 0, 0), false);
         }
@@ -199,8 +200,8 @@ namespace Alufei
             mUp = (mUp - Vector3.Dot(mUp, mRight) * mRight).normalized;
             // viewed from above with right to the right and up up, the top face points at the viewer (Unity is left-handed)
             mNormal = -Vector3.Cross(mRight, mUp).normalized;
-            unit = (sr - sl).magnitude / (288f / U);
-            mOrigin = (sl + sr) / 2 + mUp * (68f / U) * unit;   // the sticks sit 68 pad units below the drawing's centre
+            unit = (sr - sl).magnitude / (StickSep / U);
+            mOrigin = (sl + sr) / 2 + mUp * (StickDrop / U) * unit;   // the sticks sit below the drawing's centre
             var rot = Quaternion.Inverse(Quaternion.LookRotation(-mNormal, mUp));
             model.localRotation = rot;
             model.localScale = Vector3.one / unit;
@@ -218,11 +219,14 @@ namespace Alufei
                 bool nail = n.Contains("Nail");
                 bool light = n.StartsWith("Lightbar");
                 Color c;
-                if (skin) c = Ui.Hex("#F7AE85");
-                else if (nail) c = Ui.Hex("#FFD9C8");
+                if (skin) c = Ui.Hex("#F4BE9C");
+                else if (nail) c = Ui.Hex("#FAD2BC");
                 else if (light) c = Ui.Hex("#5B8CFF");
-                else if (n.StartsWith("Sym")) c = Ui.Hex("#9AA3B4");
+                else if (n.StartsWith("Sym")) c = Ui.Hex("#DCE2EC");
+                else if (n.StartsWith("PanelLight")) c = Ui.Hex("#7FD3FF");
                 else if (n.StartsWith("Panel") || n.StartsWith("Cap") || n.StartsWith("TriggerCap")) c = Ui.Hex("#1E222C");
+                // the face buttons and the d-pad are dark, as in the mockups; their symbols stay light
+                else if ((n.StartsWith("BtnCap") && n != "BtnCapCreate" && n != "BtnCapOptions" && n != "BtnCapHome") || n.StartsWith("DpadKey")) c = Ui.Hex("#2C303B");
                 else if (n.StartsWith("Well") || n.StartsWith("Shaft") || n.StartsWith("Ridge") || n == "BtnCapHome") c = Ui.Hex("#2E3340");
                 else c = Ui.Hex("#F2F4F8");
                 r.sharedMaterial = skin || nail ? skinBase : plasticBase;
@@ -314,7 +318,7 @@ namespace Alufei
             else { yawFree = Mathf.Lerp(yawFree, 0, dt * 1.5f); pitchFree = Mathf.Lerp(pitchFree, 0, dt * 1.5f); }
             float breathe = Mathf.Sin(now * 1.3f);
             // positive pitch tips the top edge away; negative brings it towards the camera to show the triggers
-            tiltT.localRotation = Quaternion.AngleAxis(yawFree + breathe * .8f, Vector3.up) * Quaternion.AngleAxis(14 - tiltNow + pitchFree + breathe, Vector3.right);
+            tiltT.localRotation = Quaternion.AngleAxis(yawFree + breathe * .8f, Vector3.up) * Quaternion.AngleAxis(26 - tiltNow + pitchFree + breathe, Vector3.right);
 
             // a press: sparkles, a pop, a soft sound; holding keeps the part lit in its colour
             var was = held;
@@ -430,8 +434,10 @@ namespace Alufei
             bool up = thumbsUp;
             Show("ThumbsUp", up);
             Show("ThumbR", !up);
-            Show("PalmR", !up); Show("WristR", !up);
-            for (int i = 0; i < 3; i++) Show("FingerR" + i, !up);
+            Show("PalmR", !up);
+            // the index fingers rest on the triggers: seen only while the controller turns to show its top edge
+            bool trigView = tiltNow > 18;
+            Show("IndexL", trigView); Show("IndexR", trigView && !up);
         }
 
         /// A point on top of a part: lifted along the face normal and moved a little towards the hands.
@@ -497,7 +503,7 @@ namespace Alufei
                 else if (isGold) { c = Color.Lerp(c, Ui.Gold, .7f); e = Ui.Gold * (.35f + .3f * pulse); }
                 else if (on) { c = Color.Lerp(c, accent, .55f); e = accent * (.25f + .45f * pulse) * (.8f + .2f * boost); }
                 else if (used) { var pc = PressColor(part); c = Color.Lerp(c, pc, .85f); e = pc * 1.6f; }
-                else if (anyActive) c *= new Color(.8f, .81f, .85f, 1);   // dimmed, but still glossy white plastic
+                else if (anyActive) c *= new Color(.88f, .89f, .92f, 1);   // dimmed, but still glossy white plastic
                 if (used && on) { var pc = PressColor(part); c = Color.Lerp(c, pc, .85f); e = pc * 1.8f; }
                 mpb.Clear();
                 mpb.SetColor("_BaseColor", c);

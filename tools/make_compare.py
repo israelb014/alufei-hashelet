@@ -48,6 +48,10 @@ for screen, s in [('map', '04_map'), ('walk', '11_walk'), ('drive', '11_drive'),
                   ('meet', '03_meet'), ('complete', '06_complete')]:
     pair(Image.open(os.path.join(mock, screen + '.jpg')), shot(s), 'עיצוב', 'במשחק', 'mock_' + screen)
 
+# the mirror gamepad and hands next to the walking mockup's controller
+pad_mock = Image.open(os.path.join(mock, 'walk.jpg')).crop((0, 280, 690, 768))
+pair(pad_mock, shot('10_press_big').crop((0, 250, 960, 1080)), 'עיצוב', 'במשחק', 'mock_pad')
+
 # version 1.2 next to version 2.0 (the old page screenshots are kept in docs/before12)
 before = os.path.join(ROOT, 'docs/before12')
 for world, s in [('garden', '11_walk'), ('road', '11_drive'), ('fair', '11_aim'), ('map', '04_map'), ('press', '10_press_big')]:
