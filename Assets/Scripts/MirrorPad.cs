@@ -31,6 +31,7 @@ namespace Alufei
         public bool thumbsUp, connectDemo, freePlay;
         public float lightbar;           // 0..1 blue flash of the light bars
         public bool insets = true;       // may turn to show the triggers
+        public Vector2 hintDir;          // after a wrong push: the right stick direction, shown bigger
 
         RectTransform root;
         RawImage view;
@@ -304,10 +305,9 @@ namespace Alufei
 
         void Sticks(PadState s, float now)
         {
-            Vector2 lv = s.ls, rv = s.rs;
-            float demoT = now * 1.6f;
-            if ((active & Part.LS) != 0 && lv.sqrMagnitude < .01f) lv = Demo(LeftHint(), demoT);
-            if ((active & Part.RS) != 0 && rv.sqrMagnitude < .01f) rv = Demo(RightHint(), demoT + 1);
+            // one to one: exactly what the real sticks report, same direction, same amount, no smoothing;
+            // the hints are the arrows and the glow, never a stick that moves by itself
+            Vector2 lv = s.lsRaw, rv = s.rsRaw;
             if (connectDemo) lv = rv = Vector2.zero;
             Tilt("StickL", lv, 24, s.l3);
             Tilt("StickR", rv, 24, s.r3);
@@ -329,8 +329,7 @@ namespace Alufei
         void Press(string name, bool down, float depth = .028f)
         {
             if (!parts.TryGetValue(name, out var t) || !rest.TryGetValue(t, out var r)) return;
-            var target = t.parent.TransformPoint(r.pos) - NormalW * (down ? depth : 0);
-            t.position = Vector3.Lerp(t.position, target, .6f);
+            t.position = t.parent.TransformPoint(r.pos) - NormalW * (down ? depth : 0);
         }
 
         void Buttons(PadState s)
@@ -344,13 +343,8 @@ namespace Alufei
 
         void Triggers(PadState s, float now)
         {
-            // the finger shows the press by itself until the child presses for real
-            float demo = Mathf.SmoothStep(0, 1, Mathf.PingPong(now * 1.3f, 1));
-            bool release = hint == Hint.R2Release;
-            float tr = (active & Part.R2) != 0 && s.r2 < .05f ? (release ? (1 - demo) * .4f : demo) : s.r2;
-            float tl = (active & Part.L2) != 0 && s.l2 < .05f ? demo : s.l2;
-            float k = 1 - Mathf.Exp(-Time.unscaledDeltaTime * 20);
-            pressR = Mathf.Lerp(pressR, tr, k); pressL = Mathf.Lerp(pressL, tl, k);
+            // the triggers move exactly as far as the real ones are pressed, every frame
+            pressR = Mathf.Clamp01(s.r2); pressL = Mathf.Clamp01(s.l2);
             Swing("TriggerR", "IndexR", pressR);
             Swing("TriggerL", "IndexL", pressL);
         }
@@ -446,7 +440,7 @@ namespace Alufei
                 else if (skin) { }
                 else if (isGold) { c = Color.Lerp(c, Ui.Gold, .7f); e = Ui.Gold * (.35f + .3f * pulse); }
                 else if (on) { c = Color.Lerp(c, accent, .55f); e = accent * (.25f + .45f * pulse) * (.8f + .2f * boost); }
-                else if (used && (freePlay || !dim)) { c = Color.Lerp(c, Ui.GlowC, .45f); e = Ui.GlowC * .5f; }
+                else if (used) { c = Color.Lerp(c, Ui.GlowC, .45f); e = Ui.GlowC * .6f; }
                 else if (anyActive) c *= new Color(.6f, .61f, .65f, 1);
                 if (used && on) e *= 1.6f;
                 mpb.Clear();
@@ -464,7 +458,7 @@ namespace Alufei
                 bool on = (active & kv.Key) != 0 || isGold;
                 Color c = isGold ? Ui.Gold : accent;
                 float a = on ? .5f + .45f * pulse : 0;
-                if (!on && Pad.Using(kv.Key, s) && (freePlay || !dim)) { on = true; a = .7f; c = Ui.GlowC; }
+                if (!on && Pad.Using(kv.Key, s)) { on = true; a = .7f; c = Ui.GlowC; }
                 kv.Value.color = Color.Lerp(kv.Value.color, c.A(a), 1 - Mathf.Exp(-dt * 12));
                 if (kv.Value.color.a > .01f) kv.Value.rectTransform.anchoredPosition = PartPos(kv.Key);
                 kv.Value.rectTransform.localScale = Vector3.one * (on ? 1 + .08f * pulse * boost : 1);
@@ -529,6 +523,16 @@ namespace Alufei
             arrowL.rectTransform.localRotation = lh == Hint.LeftAny ? Quaternion.Euler(0, 0, now * 60) : Quaternion.identity;
             arrowL.rectTransform.localScale = Vector3.one * boost;
             arrowL.color = c;
+            if (hintDir != Vector2.zero && !connectDemo)
+            {
+                arrowL.gameObject.SetActive(true);
+                arrowL.sprite = Ui.S("arrow_up"); arrowL.rectTransform.sizeDelta = new Vector2(160, 260);
+                var dn = hintDir.normalized;
+                arrowL.rectTransform.anchoredPosition = ls + dn * (230 + bob * 1.5f);
+                arrowL.rectTransform.localRotation = Quaternion.Euler(0, 0, Mathf.Atan2(-dn.x, dn.y) * Mathf.Rad2Deg);
+                arrowL.rectTransform.localScale = Vector3.one * 1.7f;
+                arrowL.color = Color.Lerp(Ui.Gold, Color.white, .5f + .5f * Mathf.Sin(now * 8));
+            }
 
             arrowR.gameObject.SetActive(rh != Hint.None && !connectDemo);
             arrowR.rectTransform.anchoredPosition = rs;

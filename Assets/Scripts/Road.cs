@@ -35,14 +35,14 @@ namespace Alufei
             gasStage = !auto;
             brakeStage = Stage == 5 || Stage == 7;
             width = Stage == 6 ? 7.5f : Stage == 7 ? 8.5f : 10.5f;
-            vmax = new[] { 4.5f, 4.5f, 5, 4, 5, 5, 6.5f, 6 }[Stage];
-            release = brakeStage ? .7f : 3.5f;
+            vmax = new[] { 9f, 9f, 10, 8, 10, 10, 13, 12 }[Stage];   // twice the speeds of 1.0
+            release = brakeStage ? 1.6f : 7f;   // quick but smooth slow-down when the trigger is let go
             MakeTrack();
             DrawTrack();
             MakeCar();
             if (Stage == 2 || Stage == 5) { linesLeft = def.goal; AddLine(26); }
             else if (Stage == 7) { linesLeft = 2; AddLine(110); }
-            if (Stage != 2 && Stage != 5) for (int i = 0; i < 6; i++) AddCoin(20 + i * 14, i);
+            if (Stage != 2 && Stage != 5) for (int i = 0; i < 6; i++) AddCoin(26 + i * 18, i);
             camPos = Pos(s - 8, 0) + Vector3.up * 3.5f;
             need = Stage <= 1 ? new Need(Part.LS, Hint.LeftLR, def.intro) : Stage == 2 ? new Need(Part.R2, Hint.R2Press, Stages.Gas) : new Need(Part.LS | Part.R2, Hint.GasSteer, Stages.GasSteer);
         }
@@ -260,11 +260,12 @@ namespace Alufei
                 wheels.Add(pivot);
                 wheelRest.Add(pivot.localPosition);
             }
-            s = 2; d = 0; err = 0; v = auto ? 4.5f : 0;
+            s = 2; d = 0; err = 0; v = auto ? vmax : 0;
         }
 
         readonly List<Vector3> wheelRest = new List<Vector3>();
-        float pitchV, pitchNow, rollNow, puffAt, lastV;
+        float pitchV, pitchNow, rollNow, puffAt, lastV, windAt;
+        public float SpeedFrac => Mathf.Clamp01(v / Mathf.Max(1, vmax));
 
         void AddCoin(float at, int k)
         {
@@ -307,14 +308,14 @@ namespace Alufei
             float steer = p.ls.x;
             float k = curve[Idx(s)];
             // speed
-            if (auto) v = Mathf.MoveTowards(v, 4.5f, dt * 3);
+            if (auto) v = Mathf.MoveTowards(v, vmax, dt * vmax / 1.5f);
             else
             {
                 float gas = p.r2 >= .08f ? p.r2 : 0;
                 float targetV = gas * vmax;
-                if (targetV > v) v = Mathf.MoveTowards(v, targetV, dt * 3.2f);
+                if (targetV > v) v = Mathf.MoveTowards(v, targetV, dt * vmax / 1.5f);   // full speed in about 1.5 s
                 else v = Mathf.MoveTowards(v, targetV, dt * release);
-                if (brakeStage && p.l2 > .05f) v = Mathf.MoveTowards(v, 0, dt * 8 * p.l2);
+                if (brakeStage && p.l2 > .05f) v = Mathf.MoveTowards(v, 0, dt * 14 * p.l2);
             }
             // heading in road coordinates
             float turn = 1.05f * Mathf.Clamp(v / 3, .35f, 1);
@@ -368,13 +369,33 @@ namespace Alufei
 
             // chase camera
             var fwd = Quaternion.Euler(0, carYawSmooth, 0) * Vector3.forward;
-            var want = car.position - fwd * 7.8f + Vector3.up * 3.4f;
-            camPos = Vector3.Lerp(camPos, want, 1 - Mathf.Exp(-dt * 6));
+            // a sense of speed: the camera pulls back a little and the view widens as the car goes faster
+            float frac = SpeedFrac;
+            var want = car.position - fwd * (7.8f + 1.8f * frac) + Vector3.up * (3.4f + .4f * frac);
+            camPos = Vector3.Lerp(camPos, want, 1 - Mathf.Exp(-dt * 7));
+            cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, 55 + 13 * frac, 1 - Mathf.Exp(-dt * 4));
+            Sound.Engine(frac, v > .3f || auto);
+            if (frac > .45f && Time.time > windAt)
+            {
+                windAt = Time.time + .05f;
+                var c = cam.transform;
+                Fx3D.Wind(c.position + c.forward * Random.Range(10f, 18f) + c.right * Random.Range(-6f, 6f) + c.up * Random.Range(-1.5f, 3.5f), -fwd * (v * 1.6f + 6));
+            }
             cam.transform.position = camPos;
             cam.transform.LookAt(car.position + fwd * 4 + Vector3.up * .8f);
 
             Coins();
             Lines(p, dt);
+            // failsafe: coin stages always have coins ahead, stop stages always have the next line
+            if (Stage != 2 && Stage != 5) { coins.RemoveAll(c => c.t == null); while (coins.Count < 6) Respawn(); }
+            if (linesLeft > 0 && lines.Count == 0) AddLine(s + 30);
+            // nothing collected for 15 seconds: the next coin drifts towards the car's lane
+            if (SinceHit > 15 && coins.Count > 0)
+            {
+                Coin next = null; float best = float.MaxValue;
+                foreach (var c in coins) { float ah = Ahead(c.s); if (ah > 6 && ah < best) { best = ah; next = c; } }
+                if (next != null) { next.d = Mathf.MoveTowards(next.d, d, 2 * dt); next.t.position = Pos(next.s, next.d) + Vector3.up * 1.1f; }
+            }
             Needs();
             if (done >= def.goal) complete = true;
             target = null;
@@ -407,9 +428,9 @@ namespace Alufei
 
         void Respawn()
         {
-            float far = s + 20;
+            float far = s + 26;
             foreach (var c in coins) far = Mathf.Max(far, s + Ahead(c.s));
-            AddCoin(far + 14, coinK++);
+            AddCoin(far + 18, coinK++);
         }
 
         void Lines(PadState p, float dt)
@@ -456,6 +477,22 @@ namespace Alufei
                 need = approach ? new Need(Part.R2, Hint.R2Release, Stages.Release) : new Need(Part.R2, Hint.R2Press, Stages.Gas);
             else
                 need = approach ? new Need(Part.L2 | Part.LS, Hint.L2Press, Stages.Brake) : new Need(Part.LS | Part.R2, Hint.GasSteer, Stages.GasSteer);
+        }
+
+        public override string CheckTargets()
+        {
+            float half = width / 2 - .9f;
+            foreach (var c in coins)
+            {
+                if (c.t == null) return "a coin is gone";
+                if (Mathf.Abs(c.d) > half) return "coin off the road, offset " + c.d.ToString("0.0");
+                float a = Ahead(c.s);
+                if (a < -4 || a > 200) return "coin out of reach, " + a.ToString("0") + " m ahead";
+                if (c.t.position.y < .5f || c.t.position.y > 2.5f) return "coin at a bad height";
+            }
+            if (Stage != 2 && Stage != 5 && coins.Count == 0 && !complete) return "no coins on the road";
+            if (linesLeft > 0 && lines.Count == 0 && !complete) return "no stop line";
+            return null;
         }
 
         public override bool Satisfied(PadState p)

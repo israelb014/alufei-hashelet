@@ -96,8 +96,8 @@ namespace Alufei.EditorTools
 
     public static class BuildTools
     {
-        public const string Version = "1.1.0";
-        public const int VersionCode = 2;
+        public const string Version = "1.1.1";
+        public const int VersionCode = 3;
         const string Scene = "Assets/Scenes/Main.unity", Settings = "Assets/Settings", Mats = "Assets/Resources/Materials";
         public const string Keystore = "/home/ib/.android/alufei-hashelet.keystore";
 

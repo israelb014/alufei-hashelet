@@ -826,6 +826,16 @@ namespace Alufei
         }
 
         static string F(float v) => v.ToString("+0.00;-0.00; 0.00");
+
+        readonly List<(string name, bool ok)> tried = new List<(string, bool)>();
+        void Seen(PadState s)
+        {
+            if (tried.Count == 0)
+                foreach (var n in new[] { "LS up", "LS down", "LS left", "LS right", "RS up", "RS down", "RS left", "RS right", "L3", "R3", "L2 full", "R2 full", "L1", "R1", "Cross", "Circle", "Square", "Triangle", "D-pad up", "D-pad down", "D-pad left", "D-pad right", "Create", "Options", "PS", "Touchpad" })
+                    tried.Add((n, false));
+            bool[] now = { s.lsRaw.y > .8f, s.lsRaw.y < -.8f, s.lsRaw.x < -.8f, s.lsRaw.x > .8f, s.rsRaw.y > .8f, s.rsRaw.y < -.8f, s.rsRaw.x < -.8f, s.rsRaw.x > .8f, s.l3, s.r3, s.l2 > .95f, s.r2 > .95f, s.l1, s.r1, s.south, s.east, s.west, s.north, s.dpad.y > .5f, s.dpad.y < -.5f, s.dpad.x < -.5f, s.dpad.x > .5f, s.create, s.options, s.home, s.touchpad };
+            for (int i = 0; i < tried.Count; i++) if (now[i] && !tried[i].ok) tried[i] = (tried[i].name, true);
+        }
         static string V(Vector2 v) => F(v.x) + " " + F(v.y);
 
         void Update()
@@ -838,8 +848,8 @@ namespace Alufei
             b.Append("<b>Raw device:</b> ").Append(Native.RawDeviceName).Append('\n');
             b.Append("<b>Right stick from:</b> ").Append(Pad.RightStickSource).Append("   <b>Triggers from:</b> ").Append(Pad.TriggerSource).Append('\n');
             b.Append("<b>Voice:</b> ").Append(new[] { "starting", "Hebrew ready", "no Hebrew voice" }[Mathf.Clamp(Native.SpeechState, 0, 2)]).Append("\n\n");
-            b.Append("Left stick   ").Append(V(s.ls)).Append("   L3 ").Append(s.l3 ? 1 : 0).Append('\n');
-            b.Append("Right stick  ").Append(V(s.rs)).Append("   R3 ").Append(s.r3 ? 1 : 0).Append('\n');
+            b.Append("Left stick   ").Append(V(s.lsRaw)).Append("   L3 ").Append(s.l3 ? 1 : 0).Append('\n');
+            b.Append("Right stick  ").Append(V(s.rsRaw)).Append("   R3 ").Append(s.r3 ? 1 : 0).Append('\n');
             b.Append("L2 ").Append(F(s.l2)).Append("    R2 ").Append(F(s.r2)).Append('\n');
             b.Append("L1 ").Append(s.l1 ? 1 : 0).Append("  R1 ").Append(s.r1 ? 1 : 0).Append("  D-pad ").Append(V(s.dpad)).Append('\n');
             b.Append("Cross ").Append(s.south ? 1 : 0).Append("  Circle ").Append(s.east ? 1 : 0).Append("  Square ").Append(s.west ? 1 : 0).Append("  Triangle ").Append(s.north ? 1 : 0).Append('\n');
@@ -858,6 +868,11 @@ namespace Alufei
                 }
                 b.Append('\n');
             }
+            // every control, ticked once it has been tried: lets a parent check the whole DualSense in a minute
+            Seen(s);
+            b.Append("<b>Tried:</b> ");
+            foreach (var (name, ok) in tried) b.Append(ok ? "<color=#5BE37D>" : "<color=#8890A8>").Append(name).Append("</color>  ");
+            b.Append("\n<size=24>Android DualSense: Cross=BUTTON_A(96) Circle=B(97) Square=X(99) Triangle=Y(100) L1=102 R1=103 L2=LTRIGGER(+104) R2=RTRIGGER(+105) Create=SELECT(109) Options=START(108) PS=MODE(110) L3=106 R3=107, left stick X/Y, right stick Z/RZ, d-pad HAT_X/HAT_Y; Y axes are flipped so up is +1</size>\n\n");
             var raw = Pad.Raw;
             if (raw != null)
             {

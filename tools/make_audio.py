@@ -99,6 +99,10 @@ def effects():
     t = t_(.2)
     write('puff', rng.standard_normal(len(t)) * np.exp(-t * 25) * .5)
     write('connect', mix(.9, [(0, note(hz(67), .4, 'bell')), (.12, note(hz(74), .4, 'bell')), (.24, note(hz(79), .6, 'bell'))]))
+    # engine: a warm hum with a soft flutter, loops cleanly over one second
+    t = t_(1.0)
+    hum = sum(np.sin(2 * np.pi * f * t) / (k + 1) for k, f in enumerate([80, 160, 240, 320, 400]))
+    write('engine', hum * (1 + .25 * np.sin(2 * np.pi * 20 * t)) * .6)
     write('sticker', mix(1.2, [(0, note(hz(79), .4, 'bell')), (.1, note(hz(83), .4, 'bell')), (.2, note(hz(86), .4, 'bell')), (.3, note(hz(91), .8, 'bell'))]))
 
 

@@ -19,6 +19,8 @@ namespace Alufei
         public Vector2 headDir;       // its direction on screen
         public Vector3? target;       // the thing to look for, shown by an arrow at the screen edge when off screen
         public bool crosshair;
+        public Vector2 hintDir;       // the stick direction to show bigger after pushing the wrong way
+        public string urgentSay;      // a line to say right now (once)
         public bool onTarget;
         public float difficulty => 1 - def.assist;
 
@@ -39,7 +41,16 @@ namespace Alufei
         {
             done++;
             collected = true;
+            lastHit = Time.time;
         }
+
+        protected float lastHit = -1;
+        /// Seconds since the last target was hit (or since the stage began).
+        protected float SinceHit { get { if (lastHit < 0) lastHit = Time.time; return Time.time - lastHit; } }
+
+        /// For the self-test: null when every remaining target can be seen and reached from the player's camera,
+        /// otherwise what is wrong.
+        public virtual string CheckTargets() => null;
 
         protected Transform Root => transform;
     }
@@ -52,7 +63,8 @@ namespace Alufei
         public World world;
         GameObject worldGo;
         MirrorPad pad;
-        Image panel, ring, instrCard, headArrow, edgeArrow, crossImg;
+        Image panel, ring, instrCard, headArrow, edgeArrow, edgeGlow, crossImg;
+        float edgeSince = -1, edgeCue;
         TextMeshProUGUI counter, instr;
         RectTransform hud;
         float idle, praiseAt = -10, endAt = -1, big, padSize;
@@ -85,7 +97,8 @@ namespace Alufei
             crossImg = Ui.Img(hud, "crosshair", Color.white, Vector2.zero, new Vector2(220, 220));
             crossImg.gameObject.SetActive(false);
             headArrow = Ui.Img(hud, "arrow_up", Stages.TrackColors[def.track], Vector2.zero, new Vector2(70, 110));
-            edgeArrow = Ui.Img(hud, "arrow_up", Color.white, Vector2.zero, new Vector2(110, 180));
+            edgeGlow = Ui.Glow(hud, Ui.Gold, Vector2.zero, 320);
+            edgeArrow = Ui.Img(hud, "arrow_up", Color.white, Vector2.zero, new Vector2(150, 245));
             var safe = Kit.Safe(r);
             safe.SetParent(hud, true);
             var pause = Kit.Corner(safe, "ic_pause", 0, Pause, 130);
@@ -129,6 +142,9 @@ namespace Alufei
                 world.collected = false;
                 world.Tick(p, dt);
                 Needs(p, dt);
+                pad.hintDir = world.hintDir;
+                if (world.hintDir != Vector2.zero) pad.boost = Mathf.Max(pad.boost, 1.75f);
+                if (world.urgentSay != null) { Voice.Say(world.urgentSay); world.urgentSay = null; }
                 if (world.collected)
                 {
                     Ui.PopIn(counter.transform.parent, 0, .3f);
@@ -150,6 +166,7 @@ namespace Alufei
             if (endAt >= 0 && Time.unscaledTime - endAt > 1.6f) Finish();
             Layout(false);
             Pointers(p);
+            SpeedLines();
             prevP = p;
         }
 
@@ -221,6 +238,36 @@ namespace Alufei
             ((RectTransform)counter.transform.parent).anchorMin = ((RectTransform)counter.transform.parent).anchorMax = new Vector2(Mathf.Lerp(.5f, .75f, split), 1);
         }
 
+        readonly List<(Image i, float ang, float t)> lines = new List<(Image, float, float)>();
+
+        /// Streaks flying out from the middle of the view when the car goes fast.
+        void SpeedLines()
+        {
+            if (!(world is Road road)) return;
+            if (lines.Count == 0)
+                for (int k = 0; k < 18; k++)
+                {
+                    var img = Ui.Img(hud, "streak", Color.white.A(0), Vector2.zero, new Vector2(260, 14));
+                    img.transform.SetAsFirstSibling();
+                    lines.Add((img, k * 20 + Random.Range(-8f, 8f), Random.value));
+                }
+            float a = Mathf.Clamp01((road.SpeedFrac - .45f) / .55f) * (Time.timeScale > 0 ? 1 : 0);
+            var rect = world.cam.pixelRect;
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(hud, rect.center, null, out var center);
+            float rad = Mathf.Min(rect.width, rect.height) / App.I.canvas.lossyScale.y * .5f;
+            for (int k = 0; k < lines.Count; k++)
+            {
+                var (img, ang, t) = lines[k];
+                t += Time.unscaledDeltaTime * (1.4f + road.SpeedFrac);
+                if (t > 1) { t -= 1; ang = Random.Range(0f, 360f); }
+                lines[k] = (img, ang, t);
+                var dir = new Vector2(Mathf.Cos(ang * Mathf.Deg2Rad), Mathf.Sin(ang * Mathf.Deg2Rad));
+                img.rectTransform.anchoredPosition = center + dir * rad * (.62f + .45f * t);
+                img.rectTransform.localRotation = Quaternion.Euler(0, 0, ang);
+                img.color = Color.white.A(a * .55f * Mathf.Sin(t * Mathf.PI));
+            }
+        }
+
         Vector3 shakeBase;
         void LateUpdate()
         {
@@ -278,7 +325,19 @@ namespace Alufei
                 }
             }
             edgeArrow.gameObject.SetActive(edge);
-            edgeArrow.color = Color.Lerp(Color.white, Ui.Gold, .5f + .5f * Mathf.Sin(Time.unscaledTime * 6));
+            edgeGlow.gameObject.SetActive(edge);
+            float pulse = .5f + .5f * Mathf.Sin(Time.unscaledTime * 6);
+            edgeArrow.color = Color.Lerp(Color.white, Ui.Gold, pulse);
+            if (edge)
+            {
+                edgeGlow.rectTransform.anchoredPosition = edgeArrow.rectTransform.anchoredPosition;
+                edgeGlow.color = Ui.Gold.A(.45f + .35f * pulse);
+                edgeArrow.rectTransform.localScale = Vector3.one * (1 + .12f * pulse);
+                // a soft chime when the arrow appears, and again every few seconds while it is needed
+                if (edgeSince < 0) { edgeSince = Time.unscaledTime; edgeCue = Time.unscaledTime + .4f; }
+                if (Time.unscaledTime >= edgeCue) { edgeCue = Time.unscaledTime + 4; Sound.Play("ding", .28f, 1.25f); }
+            }
+            else edgeSince = -1;
         }
 
         void Finish()
@@ -296,6 +355,7 @@ namespace Alufei
 
         void OnDestroy()
         {
+            Sound.StopEngine();
             if (worldGo != null) Destroy(worldGo);
             Pad.Virtual = null;
         }

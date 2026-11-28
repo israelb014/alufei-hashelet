@@ -80,7 +80,34 @@ namespace Alufei
             }
         }
 
-        public static void Clear() { if (ps != null) Object.Destroy(ps.gameObject); ps = null; if (soft != null) Object.Destroy(soft.gameObject); soft = null; }
+        static ParticleSystem wind;
+        /// A thin streak of wind rushing past the camera.
+        public static void Wind(Vector3 at, Vector3 velocity)
+        {
+            if (wind == null)
+            {
+                var go = new GameObject("fx3dWind");
+                wind = go.AddComponent<ParticleSystem>();
+                wind.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+                var main = wind.main; main.loop = false; main.playOnAwake = false; main.simulationSpace = ParticleSystemSimulationSpace.World; main.maxParticles = 300;
+                var em = wind.emission; em.enabled = false;
+                var shape = wind.shape; shape.enabled = false;
+                var fade = wind.colorOverLifetime; fade.enabled = true;
+                var gr = new Gradient(); gr.SetKeys(new[] { new GradientColorKey(Color.white, 0), new GradientColorKey(Color.white, 1) }, new[] { new GradientAlphaKey(0, 0), new GradientAlphaKey(1, .3f), new GradientAlphaKey(0, 1) });
+                fade.color = gr;
+                var r = go.GetComponent<ParticleSystemRenderer>();
+                r.renderMode = ParticleSystemRenderMode.Stretch;
+                r.velocityScale = .07f; r.lengthScale = 1;
+                var m = new Material(Resources.Load<Material>("Materials/Particle"));
+                m.SetTexture("_BaseMap", Resources.Load<Texture2D>("Art/glow"));
+                r.sharedMaterial = m;
+            }
+            if (!wind.isPlaying) wind.Play();
+            var e = new ParticleSystem.EmitParams { position = at, velocity = velocity, startColor = new Color(1, 1, 1, .4f), startSize = .09f, startLifetime = .6f };
+            wind.Emit(e, 1);
+        }
+
+        public static void Clear() { if (wind != null) Object.Destroy(wind.gameObject); wind = null; if (ps != null) Object.Destroy(ps.gameObject); ps = null; if (soft != null) Object.Destroy(soft.gameObject); soft = null; }
 
         /// A soft glow quad that always faces the camera.
         public static Transform Glow(Transform parent, Vector3 pos, float size, Color c)

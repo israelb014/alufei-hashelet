@@ -9,6 +9,8 @@ namespace Alufei
     public struct PadState
     {
         public Vector2 ls, rs, dpad;
+        /// The sticks exactly as the controller reports them (only a tiny noise floor), for the mirror gamepad.
+        public Vector2 lsRaw, rsRaw;
         public float l2, r2;
         public bool south, east, north, west, l1, r1, l3, r3, options, create, home, touchpad;
 
@@ -57,6 +59,8 @@ namespace Alufei
             if (Virtual.HasValue)
             {
                 Now = Virtual.Value;
+                if (Now.lsRaw == Vector2.zero) Now.lsRaw = Now.ls;
+                if (Now.rsRaw == Vector2.zero) Now.rsRaw = Now.rs;
                 Connected = VirtualConnected;
                 Name = "bot";
                 return;
@@ -71,6 +75,7 @@ namespace Alufei
             {
                 any = true;
                 Name = g.displayName;
+                s.lsRaw = Noise(g.leftStick.ReadValue()); s.rsRaw = Noise(g.rightStick.ReadValue());
                 s.ls = DeadZone(g.leftStick.ReadValue());
                 s.rs = DeadZone(g.rightStick.ReadValue());
                 s.dpad = g.dpad.ReadValue();
@@ -92,6 +97,8 @@ namespace Alufei
 #if UNITY_EDITOR || UNITY_STANDALONE
             Keys(ref s, ref any);
 #endif
+            if (s.lsRaw == Vector2.zero && s.ls != Vector2.zero) s.lsRaw = s.ls;
+            if (s.rsRaw == Vector2.zero && s.rs != Vector2.zero) s.rsRaw = s.rs;
             Now = s;
             Connected = any;
         }
@@ -104,6 +111,7 @@ namespace Alufei
         }
 
         static float Clean(float v) => float.IsNaN(v) ? 0 : v;
+        static Vector2 Noise(Vector2 v) => v.sqrMagnitude < .04f * .04f ? Vector2.zero : Vector2.ClampMagnitude(v, 1);
 
 #if UNITY_ANDROID && !UNITY_EDITOR
         static AndroidJavaClass java;
@@ -161,14 +169,16 @@ namespace Alufei
                 bool TriggerLike(int a) => !float.IsNaN(r[a]) && restLow[a] > restZero[a] + .5f;
 
                 // left stick and hat
-                s.ls = DeadZone(new Vector2(Clean(r[AX]), -Clean(r[AY])));
+                // Android reports Y growing downwards: up on the stick is negative, so flip it once here
+                s.lsRaw = Noise(new Vector2(Clean(r[AX]), -Clean(r[AY])));
+                s.ls = DeadZone(s.lsRaw);
                 var hat = new Vector2(Clean(r[HATX]), -Clean(r[HATY]));
                 if (hat.sqrMagnitude > .25f) s.dpad = new Vector2(Mathf.Round(hat.x), Mathf.Round(hat.y));
 
                 // right stick: Z/RZ on Android 12+ (and most pads); generic HID pads use RX/RY instead
                 bool zIsStick = !TriggerLike(AZ) && !TriggerLike(ARZ) && !float.IsNaN(r[AZ]);
-                if (zIsStick) { s.rs = DeadZone(new Vector2(Clean(r[AZ]), -Clean(r[ARZ]))); RightStickSource = "Z/RZ"; }
-                else if (!TriggerLike(ARX) && !float.IsNaN(r[ARX])) { s.rs = DeadZone(new Vector2(Clean(r[ARX]), -Clean(r[ARY]))); RightStickSource = "RX/RY"; }
+                if (zIsStick) { s.rsRaw = Noise(new Vector2(Clean(r[AZ]), -Clean(r[ARZ]))); s.rs = DeadZone(s.rsRaw); RightStickSource = "Z/RZ"; }
+                else if (!TriggerLike(ARX) && !float.IsNaN(r[ARX])) { s.rsRaw = Noise(new Vector2(Clean(r[ARX]), -Clean(r[ARY]))); s.rs = DeadZone(s.rsRaw); RightStickSource = "RX/RY"; }
 
                 // triggers: dedicated axes first, then axes resting at -1, then the digital buttons
                 float l = Mathf.Max(Clean(r[LTRIG]), Clean(r[BRAKE]));

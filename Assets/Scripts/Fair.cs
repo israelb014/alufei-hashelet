@@ -12,7 +12,7 @@ namespace Alufei
         float yaw, pitch = 12;
         Vector3 pos;
         float lookOn, prevR2;
-        int visible, spawned;
+        int visible;
         float yawRange = 32, pitchMin = 8, pitchMax = 24, dist = 10, radius = .95f, driftAmt = .3f, magnet;
         bool autoPop;
         readonly List<Vector3> stands = new List<Vector3>();
@@ -86,6 +86,7 @@ namespace Alufei
                 var p = new Vector3(Mathf.Sin(a), 0, Mathf.Cos(a)) * (Stage == 6 ? 26 : 23);
                 if (Stage == 6 && Mathf.Abs(p.x) < 6) continue;
                 Stall(p, a * Mathf.Rad2Deg + 180, colors[i % colors.Length]);
+                stallSpots.Add(p);
             }
             FerrisWheel(new Vector3(30, 0, 48));
             FerrisWheel(new Vector3(-40, 0, -30));
@@ -98,6 +99,7 @@ namespace Alufei
                 var p = new Vector3(Mathf.Sin(a), 0, Mathf.Cos(a)) * (Stage == 6 ? 31 : 28);
                 if (Stage == 6 && Mathf.Abs(p.x) < 7) continue;
                 Models.Fit(kstalls[i % kstalls.Length], Toy.Decor(transform), p, 4.2f, a * Mathf.Rad2Deg + 180, true, .02f);
+                stallSpots.Add(p);
                 var bp = new Vector3(Mathf.Sin(a + .14f), 0, Mathf.Cos(a + .14f)) * (Stage == 6 ? 24 : 20);
                 if (Stage == 6 && Mathf.Abs(bp.x) < 6) continue;
                 Models.FitLength(i % 2 == 0 ? "fair/bench" : "fair/trash", Toy.Decor(transform), bp, i % 2 == 0 ? 2.2f : .9f, a * Mathf.Rad2Deg + 180, true, .015f);
@@ -206,11 +208,68 @@ namespace Alufei
         }
 
         // ---------------------------------------------------------------- balloons
-        void Spawn()
+        const float MinY = 1.8f, MaxY = 7.2f, MaxUp = 36, MaxDown = 6;
+        readonly List<Vector3> stallSpots = new List<Vector3>();
+        bool standSpawned;
+
+        /// Keeps a balloon inside the play area, above the ground, below the sky limit, out of the stalls and
+        /// within the angles the camera can turn to; a drifting balloon bounces back from these limits.
+        void Keep(Balloon b)
         {
-            spawned++;
+            var p = b.basePos;
+            if (p.y < MinY) { p.y = MinY; b.drift.y = Mathf.Abs(b.drift.y); }
+            if (p.y > MaxY) { p.y = MaxY; b.drift.y = -Mathf.Abs(b.drift.y); }
+            var flat = new Vector3(p.x, 0, p.z);
+            if (Stage == 6)
+            {
+                if (Mathf.Abs(p.x) > 7.5f) { p.x = Mathf.Sign(p.x) * 7.5f; b.drift.x = -b.drift.x; }
+                p.z = Mathf.Clamp(p.z, pos.z + 4, Mathf.Min(pos.z + 20, 84));
+            }
+            else if (flat.magnitude > 15)
+            {
+                flat = flat.normalized * 15; p.x = flat.x; p.z = flat.z;
+                b.drift = Vector3.Reflect(b.drift, -flat.normalized);
+            }
+            // not too close, not too steep above or below the eye
+            var eye = pos + Vector3.up * 1.5f;
+            var d = p - eye; var dh = new Vector3(d.x, 0, d.z);
+            if (dh.magnitude < 4.5f) { var dir = dh.sqrMagnitude > 1e-4f ? dh.normalized : Quaternion.Euler(0, yaw, 0) * Vector3.forward; p = new Vector3(eye.x, p.y, eye.z) + dir * 4.5f; dh = dir * 4.5f; }
+            float up = Mathf.Tan(MaxUp * Mathf.Deg2Rad) * dh.magnitude, down = Mathf.Tan(MaxDown * Mathf.Deg2Rad) * dh.magnitude;
+            p.y = Mathf.Clamp(p.y, Mathf.Max(MinY, eye.y - down), Mathf.Min(MaxY, eye.y + up));
+            foreach (var st in stallSpots)
+            {
+                var o = new Vector3(p.x - st.x, 0, p.z - st.z);
+                if (o.magnitude < 4) { var n = o.sqrMagnitude > 1e-4f ? o.normalized : Vector3.forward; p.x = st.x + n.x * 4; p.z = st.z + n.z * 4; }
+            }
+            b.basePos = p;
+        }
+
+        /// The counter always matches the balloons that exist: missing ones are replaced at once.
+        void Maintain()
+        {
+            balloons.RemoveAll(b => b.t == null);
+            if (Stage != 5)
+            {
+                int want = Mathf.Min(visible, def.goal - done);
+                for (int i = balloons.Count; i < want; i++) { if (i == 0 && done > 0) SpawnInView(); else Spawn(); }
+            }
+            else if (standSpawned && balloons.Count < 4 - standPopped) SpawnInView();
+        }
+
+        /// A balloon right in front of the camera, for the failsafe.
+        void SpawnInView()
+        {
+            var at = pos + Vector3.up * 1.5f + Quaternion.Euler(-Random.Range(8f, 20f), yaw + Random.Range(-22f, 22f), 0) * Vector3.forward * 8;
+            Spawn(at);
+        }
+
+        void Spawn() => Spawn(null);
+
+        void Spawn(Vector3? fixedAt)
+        {
             Vector3 at;
-            if (Stage == 5)
+            if (fixedAt.HasValue) at = fixedAt.Value;
+            else if (Stage == 5)
             {
                 var s = stands[stand];
                 int k = standPopped + balloons.Count;
@@ -242,8 +301,11 @@ namespace Alufei
             skin.name = "skin";
             Toy.Part(t, Toy.Cone(), Color.Lerp(c, Color.black, .15f), new Vector3(0, -radius * 1.15f - .12f, 0), new Vector3(.3f, .22f, .3f), default, .7f, 0, false);
             BalloonString.Make(t, radius);
-            var drift = Stage == 6 ? new Vector3(Random.value < .5f ? -1.2f : 1.2f, 0, 0) : Stage == 7 ? Random.insideUnitSphere * .8f : Vector3.zero;
-            balloons.Add(new Balloon { t = t, basePos = at, drift = drift, r = radius, phase = Random.value * 6 });
+            var drift = Stage == 6 ? new Vector3(Random.value < .5f ? -1.2f : 1.2f, 0, 0) : Stage == 7 ? Vector3.Scale(Random.insideUnitSphere, new Vector3(.8f, .25f, .8f)) : Vector3.zero;
+            var nb = new Balloon { t = t, basePos = at, drift = drift, r = radius, phase = Random.value * 6 };
+            Keep(nb);
+            t.position = nb.basePos;
+            balloons.Add(nb);
             Ui.Tween(.5f, k => { if (t != null) t.localScale = Vector3.one * Ui.Back(k); }, null, false);
         }
 
@@ -259,9 +321,9 @@ namespace Alufei
             if (Stage == 5)
             {
                 standPopped++;
-                if (standPopped >= 4 && stand < stands.Count - 1) { stand++; standPopped = 0; Stands(); Sound.Play("ding"); }
+                if (standPopped >= 4 && stand < stands.Count - 1) { stand++; standPopped = 0; standSpawned = false; Stands(); Sound.Play("ding"); }
             }
-            else if (spawned < def.goal) Spawn();
+            Maintain();
         }
 
         void Stands()
@@ -289,21 +351,29 @@ namespace Alufei
             {
                 float amt = Stage == 1 ? driftAmt : .3f;
                 b.basePos += b.drift * dt;
-                if (Stage == 6 && Mathf.Abs(b.basePos.x) > 10) b.drift.x = -b.drift.x;
-                if (Stage == 7 && (b.basePos - pos).magnitude > 16) b.drift = -b.drift;
+                Keep(b);
                 b.t.position = b.basePos + new Vector3(Mathf.Sin(t * .7f + b.phase) * amt, Mathf.Sin(t * 1.1f + b.phase) * .25f, 0);
                 b.t.rotation = Quaternion.Euler(Mathf.Sin(t * 1.3f + b.phase * 2) * 7, 0, Mathf.Sin(t + b.phase) * 9);
                 var sk = b.t.Find("skin");
                 if (sk != null) sk.localScale = new Vector3(b.r * 2 * (1 + .03f * Mathf.Sin(t * 3 + b.phase)), b.r * 2.3f * (1 - .03f * Mathf.Sin(t * 3 + b.phase)), b.r * 2);
             }
-            if (Stage == 6) foreach (var b in balloons.ToArray()) if (b.basePos.z < pos.z - 2) { Destroy(b.t.gameObject); balloons.Remove(b); spawned--; Spawn(); }
+            // failsafe: the counter always matches the balloons that exist; a lost one comes back in view
+            Maintain();
+            // nobody hit for 15 seconds: the nearest balloon floats gently to the middle of the view
+            if (SinceHit > 15 && balloons.Count > 0)
+            {
+                var nb = Nearest(out _);
+                var goal = cam.transform.position + Quaternion.Euler(-12, yaw, 0) * Vector3.forward * 7.5f;
+                nb.basePos = Vector3.MoveTowards(nb.basePos, goal, 1.3f * dt);
+                nb.drift = Vector3.zero;
+            }
 
             // at a stand in stage 6, the balloons rise as the child arrives
             bool atStand = false;
             if (Stage == 5)
             {
                 atStand = (Flat(stands[stand] - pos)).magnitude < 2.4f;
-                if (atStand && balloons.Count == 0 && standPopped < 4) for (int i = 0; i < 4 - standPopped; i++) Spawn();
+                if (atStand && !standSpawned && standPopped < 4) { standSpawned = true; for (int i = 0; i < 4 - standPopped; i++) Spawn(); }
                 need = atStand || balloons.Count > 0 && Flat(stands[stand] - pos).magnitude < 4 ? new Need(Part.RS | Part.R2, Hint.AimShoot, Stages.AimShoot) : new Need(Part.LS, Hint.LeftAny, Stages.WalkToStand);
             }
 
@@ -348,6 +418,28 @@ namespace Alufei
             cam.transform.position = pos + Vector3.up * 1.5f;
             cam.transform.rotation = Quaternion.Euler(-pitch, yaw, 0);
             cam.fieldOfView = 60;
+        }
+
+        public override string CheckTargets()
+        {
+            var eye = pos + Vector3.up * 1.5f;
+            foreach (var b in balloons)
+            {
+                if (b.t == null) return "a balloon is gone but not counted";
+                var p = b.t.position;
+                var d = p - eye; float h = new Vector2(d.x, d.z).magnitude;
+                float elev = Mathf.Atan2(d.y, h) * Mathf.Rad2Deg;
+                if (p.y < 1) return "balloon too low " + p;
+                if (p.y > 9) return "balloon too high " + p;
+                if (elev > 44 || elev < -11) return "balloon outside the camera range, elevation " + elev.ToString("0");
+                if (Stage != 6 && new Vector2(p.x, p.z).magnitude > 17) return "balloon outside the play area " + p;
+                if (Stage == 6 && Mathf.Abs(p.x) > 9) return "balloon off the walkway " + p;
+                foreach (var st in stallSpots) if (new Vector2(p.x - st.x, p.z - st.z).magnitude < 3.5f) return "balloon inside a stall " + p;
+            }
+            int left = def.goal - done;
+            int expected = Stage == 5 ? (standSpawned ? 4 - standPopped : 0) : Mathf.Min(visible, left);
+            if (!complete && balloons.Count < expected) return "counter " + done + "/" + def.goal + " but only " + balloons.Count + " balloons";
+            return null;
         }
 
         Balloon Nearest(out float ang)

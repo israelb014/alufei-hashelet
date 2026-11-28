@@ -693,6 +693,11 @@ def draw_soft():
     c.set_source(rad(64, 64, 0, 64, [(0, (0, 0, 0, .55)), (1, (0, 0, 0, 0))]))
     c.paint()
     save(s, 'blob')
+    # a speed streak: thin, soft at both ends
+    s, c = surf(256, 16)
+    c.set_source(lin(0, 0, 256, 0, [(0, (1, 1, 1, 0)), (.5, (1, 1, 1, 1)), (1, (1, 1, 1, 0))]))
+    rrect(c, 0, 4, 256, 8, 4); c.fill()
+    save(s, 'streak')
     # crosshair ring for aiming
     s, c = surf(256, 256)
     circle(c, 128, 128, 84)

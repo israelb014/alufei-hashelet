@@ -17,7 +17,7 @@ namespace Alufei
         bool failed;
         string shots;
         bool quick;
-        static readonly int[] quickStages = { 0, 4, 10, 13, 18, 22 };
+        static int[] quickStages = { 0, 4, 10, 13, 18, 22 };
 
         public static void StageDone(StageDef def, int stars) { finished = def.Id; finishedStars = stars; }
 
@@ -29,6 +29,8 @@ namespace Alufei
             if (k >= 0 && k + 1 < args.Length) shots = args[k + 1];
             if (shots != null) Directory.CreateDirectory(shots);
             quick = Array.IndexOf(args, "-quick") >= 0;
+            int o = Array.IndexOf(args, "-stages");
+            if (o >= 0 && o + 1 < args.Length) { quick = true; quickStages = Array.ConvertAll(args[o + 1].Split(','), int.Parse); }
 #if UNITY_ANDROID && !UNITY_EDITOR
             quick = true;
 #endif
@@ -80,10 +82,17 @@ namespace Alufei
                 App.Speed = 3;
                 float t = 0, shotAt = shots != null ? 4 : 999;
                 bool shot = false, unplugged = false;
+                float checkAt = .5f; int checks = 0; string targetProblem = null;
                 while (finished != id && t < 300)
                 {
                     t += Time.deltaTime;
                     if (t > 2) { fpsSum += Time.unscaledDeltaTime; fpsN++; }
+                    // every second: can every remaining target be seen and reached from the player's camera?
+                    if (t >= checkAt && play != null && play.world != null && targetProblem == null)
+                    {
+                        checkAt = t + 1.5f; checks++;
+                        targetProblem = play.world.CheckTargets();
+                    }
                     if (!shot && t > shotAt) { shot = true; App.Speed = 1; yield return Wait(.6f); yield return Shot("05_stage_" + def.track + "_" + (def.index + 1)); App.Speed = 3; }
                     if (id == (quick ? 4 : 3) && !unplugged && t > 6)
                     {
@@ -101,8 +110,9 @@ namespace Alufei
                     yield return null;
                 }
                 App.Speed = 1;
-                bool ok = finished == id;
-                Log("stage " + (def.track + 1) + "-" + (def.index + 1) + " " + (ok ? "OK" : "FAILED") + " time=" + t.ToString("0.0") + "s stars=" + finishedStars + " goal=" + def.goal + " fps=" + (fpsN > 0 ? (fpsN / fpsSum).ToString("0.0") : "-") + " quality=" + (Quality.High ? "high" : "normal"));
+                bool ok = finished == id && targetProblem == null;
+                if (targetProblem != null) Log("stage " + (def.track + 1) + "-" + (def.index + 1) + " TARGET PROBLEM: " + targetProblem);
+                Log("stage " + (def.track + 1) + "-" + (def.index + 1) + " " + (ok ? "OK" : "FAILED") + " time=" + t.ToString("0.0") + "s stars=" + finishedStars + " goal=" + def.goal + " targetChecks=" + checks + " fps=" + (fpsN > 0 ? (fpsN / fpsSum).ToString("0.0") : "-") + " quality=" + (Quality.High ? "high" : "normal"));
                 if (!ok) failed = true;
             }
             Pad.Virtual = new PadState();

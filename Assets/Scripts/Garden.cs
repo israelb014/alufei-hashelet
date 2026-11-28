@@ -68,7 +68,7 @@ namespace Alufei
         {
             for (int z = 0; z <= 40; z += 2) pathPts.Add(new Vector3(0, 0, z));
             DrawPath(4.5f);
-            for (int i = 0; i < 5; i++) Star(new Vector3(0, 0, 6 + i * 6));
+            for (int i = 0; i < 5; i++) Star(new Vector3(0, 0, 4 + i * 4));
             route.Add(new Vector3(0, 0, 36));
             for (float z = -2; z <= 39; z += 2.4f) { Post(new Vector3(-3.4f, 0, z)); Post(new Vector3(3.4f, 0, z)); }
             // a friendly gate at the end
@@ -213,6 +213,7 @@ namespace Alufei
                 if (rnd.Next(2) == 0) east[x, y] = false; else north[x, y] = false;
             }
             Vector3 C(int x, int y) => new Vector3((x - MN / 2) * Cell, 0, y * Cell + 3);
+            mEast = east; mNorth = north;
             var hedge = Ui.Hex("#4FA94F");
             void Wall(Vector3 a, Vector3 size)
             {
@@ -285,6 +286,37 @@ namespace Alufei
             pos = C(start.x, start.y) + new Vector3(0, 0, -2.2f);
             bound = 200;
         }
+
+        bool[,] mEast, mNorth;
+        Vector2Int MazeCell(Vector3 p) => new Vector2Int(Mathf.Clamp(Mathf.RoundToInt(p.x / Cell) + MN / 2, 0, MN - 1), Mathf.Clamp(Mathf.RoundToInt((p.z - 3) / Cell), 0, MN - 1));
+        static Vector3 MazeCenter(Vector2Int c) => new Vector3((c.x - MN / 2) * Cell, 0, c.y * Cell + 3);
+
+        /// The corridor centres from the character's cell to the goal's cell (not including either end).
+        List<Vector3> MazePath(Vector3 goal)
+        {
+            var res = new List<Vector3>();
+            if (mEast == null) return res;
+            var from = MazeCell(pos); var to = MazeCell(goal);
+            var prev = new Dictionary<Vector2Int, Vector2Int> { [from] = from };
+            var q = new Queue<Vector2Int>(); q.Enqueue(from);
+            while (q.Count > 0)
+            {
+                var c = q.Dequeue();
+                if (c == to) break;
+                var nb = new List<Vector2Int>();
+                if (c.x < MN - 1 && !mEast[c.x, c.y]) nb.Add(c + Vector2Int.right);
+                if (c.x > 0 && !mEast[c.x - 1, c.y]) nb.Add(c + Vector2Int.left);
+                if (c.y < MN - 1 && !mNorth[c.x, c.y]) nb.Add(c + Vector2Int.up);
+                if (c.y > 0 && !mNorth[c.x, c.y - 1]) nb.Add(c + Vector2Int.down);
+                foreach (var n in nb) if (!prev.ContainsKey(n)) { prev[n] = c; q.Enqueue(n); }
+            }
+            if (!prev.ContainsKey(to)) return res;
+            for (var c = prev[to]; c != from; c = prev[c]) res.Insert(0, MazeCenter(c));
+            if (from != to) res.Insert(0, MazeCenter(from));
+            return res;
+        }
+
+        float MazeDistance(Vector3 p) => MazePath(p).Count * 100 + Flat(p - pos).sqrMagnitude * .01f;
 
         static void Open(bool[,] east, bool[,] north, Vector2Int a, Vector2Int b)
         {
@@ -490,30 +522,26 @@ namespace Alufei
         {
             Vector2 stick = p.ls;
             Vector3 move = Vector3.zero;
-            if (Stage == 0) move = Vector3.forward * Mathf.Max(0, stick.y);
-            else if (Stage != 4)
-            {
-                var q = Quaternion.Euler(0, camYaw, 0);
-                move = q * new Vector3(stick.x, 0, stick.y);
-            }
-            float max = 3.7f;
-            float want = Mathf.Clamp01(move.magnitude) * max;
-            speedNow = Mathf.MoveTowards(speedNow, want, dt * 14);
+            // stage 1 starts on a line: only forwards and back until three stars are in, then free walking
+            bool onLine = Stage == 0 && done < 3;
+            if (onLine) move = Vector3.forward * stick.y;
+            else if (Stage != 4) move = Quaternion.Euler(0, camYaw, 0) * new Vector3(stick.x, 0, stick.y);
+            const float max = 3.7f;
+            // instant and camera-relative: the character goes exactly where the stick points and stops when it is let go
+            speedNow = Mathf.Clamp01(move.magnitude) * max;
             if (move.sqrMagnitude > .001f)
             {
                 float yaw = Mathf.Atan2(move.x, move.z) * Mathf.Rad2Deg;
-                facing = Mathf.MoveTowardsAngle(facing, yaw, dt * 540);
+                facing = Mathf.MoveTowardsAngle(facing, yaw, dt * 1080);
+                pos += move.normalized * speedNow * dt;
             }
-            var dir = Quaternion.Euler(0, facing, 0) * Vector3.forward;
-            if (Stage == 0) dir = Vector3.forward;
-            pos += dir * speedNow * dt;
-            if (Stage == 0) pos.x = Mathf.MoveTowards(pos.x, 0, dt);
+            if (Stage == 0) { pos.x = Mathf.Clamp(pos.x, -2.4f, 2.4f); pos.z = Mathf.Max(pos.z, -1.5f); }
             Collide();
 
             // camera
             if (Stage >= 4) camYaw += p.rs.x * 95 * dt;
             if (Stage >= 4) camPitch = Mathf.Clamp(camPitch - p.rs.y * 40 * dt, 8, 38);
-            if (Stage >= 1 && Stage <= 3 && speedNow > .3f) camYaw = Mathf.LerpAngle(camYaw, facing, dt * (1.2f + def.assist));
+            // stages 1 to 4: the camera stays behind at one fixed angle, so "forward" never changes
             if ((Stage == 5 || Stage == 6) && speedNow > .3f)
             {
                 float pathYaw = PathYawAhead();
@@ -523,13 +551,15 @@ namespace Alufei
             var look = pos + Vector3.up * 1.4f;
             float dist = Stage == 4 ? 5.5f : 7.5f;
             var want3 = look + Quaternion.Euler(camPitch, camYaw, 0) * new Vector3(0, 0, -dist);
-            camPos = Vector3.Lerp(camPos, want3, 1 - Mathf.Exp(-dt * 8));
-            if (Stage == 0) camPos = want3;
+            camPos = Vector3.Lerp(camPos, want3, 1 - Mathf.Exp(-dt * 12));
+            if (Stage <= 3) camPos = want3;
             cam.transform.position = camPos;
             cam.transform.LookAt(look + Quaternion.Euler(0, camYaw, 0) * Vector3.forward * 2);
 
             Animate(dt);
             Stars(dt);
+            Guide(stick, dt);
+            Failsafe(dt);
             head = pos + Vector3.up * 2.75f;
             headDir = Stage == 4 ? Vector2.zero : stick;
 
@@ -540,6 +570,217 @@ namespace Alufei
                 need = turn ? new Need(Part.RS | Part.LS, Hint.WalkLook, TurnCorner) : new Need(Part.LS | Part.RS, Hint.WalkLook, Stages.WalkPath);
             }
             if (Stage == 7) need = done >= def.goal ? new Need(Part.LS | Part.RS, Hint.WalkLook, ToChest) : new Need(Part.LS | Part.RS, Hint.WalkLook, Stages.Maze);
+            if (Stage == 0) need = onLine ? new Need(Part.LS, Hint.LeftUp, Stages.WalkForward) : new Need(Part.LS, Hint.LeftAny, Stages.WalkAny);
+        }
+
+        // ---------------------------------------------------------------- making the goal obvious
+        readonly List<Transform> trail = new List<Transform>();
+        Transform beacon;
+        Transform nextStar;
+        float wrongFor, hintUntil, sayAt = -10;
+
+        /// The next star to go for: the nearest one (along the maze corridors in the maze).
+        Transform PickNext()
+        {
+            Transform best = null; float bd = float.MaxValue;
+            foreach (var st in stars)
+            {
+                if (!st.gameObject.activeSelf) continue;
+                float d = Stage == 7 ? MazeDistance(st.position) : Flat(st.position - pos).sqrMagnitude;
+                if (d < bd) { bd = d; best = st; }
+            }
+            return best;
+        }
+
+        /// A glowing dotted trail on the ground to the next star, a beam of light above it, and the hint when the
+        /// stick is pushed the wrong way for three seconds.
+        void Guide(Vector2 stick, float dt)
+        {
+            if (Stage == 4) { foreach (var d in trail) d.gameObject.SetActive(false); if (beacon) beacon.gameObject.SetActive(false); return; }
+            var next = PickNext();
+            Vector3? goal = next != null ? next.position : (Stage == 7 && done >= def.goal && chest != null ? chest.position : (Vector3?)null);
+            if (next != nextStar)
+            {
+                if (nextStar != null) SetBob(nextStar, false);
+                nextStar = next;
+                if (nextStar != null) SetBob(nextStar, true);
+            }
+            if (beacon == null)
+            {
+                beacon = Toy.Beam(transform, 1.8f, 18, Ui.Hex("#FFD23F").A(.8f));
+                for (int i = 0; i < 16; i++) trail.Add(Toy.FlatGlow(transform, Vector3.zero, .55f, Ui.Hex("#FFB21E").A(.92f)));
+            }
+            beacon.gameObject.SetActive(goal.HasValue);
+            var path = new List<Vector3>();
+            if (goal.HasValue)
+            {
+                beacon.position = new Vector3(goal.Value.x, 0, goal.Value.z);
+                path.Add(pos);
+                if (Stage == 7) path.AddRange(MazePath(goal.Value));
+                path.Add(new Vector3(goal.Value.x, 0, goal.Value.z));
+            }
+            // dots every 1.2 m along the path, with a soft wave running towards the star
+            float along = 1.4f, wave = Time.time * 3;
+            int k = 0;
+            for (int seg = 0; seg + 1 < path.Count && k < trail.Count; seg++)
+            {
+                var a = Flat(path[seg]); var b = Flat(path[seg + 1]);
+                float len = (b - a).magnitude;
+                for (; along < len && k < trail.Count; along += 1.2f, k++)
+                {
+                    var t = trail[k];
+                    t.gameObject.SetActive(true);
+                    t.position = a + (b - a) * (along / len) + Vector3.up * .05f;
+                    float pulse = .55f + .45f * Mathf.Sin(wave - k * .8f);
+                    t.localScale = Vector3.one * (.6f + .35f * pulse);
+                }
+                along -= len;
+            }
+            for (; k < trail.Count; k++) trail[k].gameObject.SetActive(false);
+
+            // the stick pushed the wrong way for 3 seconds: show the right way bigger and say it
+            hintDir = Vector2.zero;
+            if (path.Count > 1 && !(Stage >= 5))
+            {
+                var wdir = Flat(path[1] - pos);
+                if (wdir.sqrMagnitude > .01f)
+                {
+                    var local = Quaternion.Euler(0, -camYaw, 0) * wdir.normalized;
+                    var want = Stage == 0 && done < 3 ? new Vector2(0, Mathf.Sign(local.z)) : new Vector2(local.x, local.z).normalized;
+                    if (stick.magnitude > .5f && Vector2.Dot(stick.normalized, want) < -.2f) wrongFor += dt; else wrongFor = Mathf.Max(0, wrongFor - dt * 2);
+                    if (wrongFor > 3)
+                    {
+                        wrongFor = 0;
+                        hintUntil = Time.time + 4;
+                        if (Time.time - sayAt > 6) { sayAt = Time.time; urgentSay = "דחפו את האגודל השמאלי " + Way(want) + "!"; }
+                    }
+                    if (Time.time < hintUntil) hintDir = want;
+                }
+            }
+        }
+
+        static string Way(Vector2 v) => Mathf.Abs(v.x) > Mathf.Abs(v.y) ? (v.x > 0 ? "ימינה" : "שמאלה") : (v.y > 0 ? "קדימה" : "אחורה");
+
+        void SetBob(Transform star, bool next)
+        {
+            var spin = star.Find("spin");
+            if (spin != null && spin.TryGetComponent<Spin>(out var sp)) sp.bob = next ? .42f : .15f;
+            star.localScale = Vector3.one * (next ? 1.2f : 1f);
+        }
+
+        // ---------------------------------------------------------------- never lose a star
+        void Failsafe(float dt)
+        {
+            stars.RemoveAll(st => st == null);
+            int exist = 0; foreach (var st in stars) exist++;
+            // the counter always matches the stars that exist: a lost one comes back right in front
+            for (int i = done + exist; i < def.goal; i++)
+            {
+                var f = Quaternion.Euler(0, Stage == 4 ? camYaw : facing, 0) * Vector3.forward;
+                var at = Stage == 4 ? pos + f * 8 + Vector3.up * 2.1f : FreeNear(pos + f * 3);
+                Star(at).gameObject.SetActive(true);
+            }
+            // nothing collected for 15 seconds: the nearest star floats gently to the middle of the view
+            if (SinceHit > 15)
+            {
+                var st = Stage == 4 ? CurrentLook() : PickNext();
+                if (st == null) return;
+                if (Stage == 4)
+                {
+                    var rel = st.position - pos; float y = rel.y; rel.y = 0;
+                    var dirNow = Quaternion.RotateTowards(Quaternion.LookRotation(rel), Quaternion.Euler(0, camYaw, 0), 20 * dt) * Vector3.forward;
+                    st.position = pos + dirNow * rel.magnitude + Vector3.up * y;
+                }
+                else
+                {
+                    var goal = new Vector3(pos.x, st.position.y, pos.z);
+                    st.position = Vector3.MoveTowards(st.position, goal, 1.2f * dt);
+                }
+            }
+        }
+
+        Transform CurrentLook() { foreach (var st in stars) if (st.gameObject.activeSelf) return st; return null; }
+
+        /// A free spot near a point (out of hedges, bushes and the pond), on the ground.
+        Vector3 FreeNear(Vector3 p)
+        {
+            p.y = 0;
+            for (float r = 0; r < 8; r += .5f)
+                for (int i = 0; i < 12; i++)
+                {
+                    var q = p + new Vector3(Mathf.Cos(i * .52f), 0, Mathf.Sin(i * .52f)) * r;
+                    if (!Blocked(q, .9f)) return q;
+                }
+            return new Vector3(pos.x, 0, pos.z);
+        }
+
+        bool Blocked(Vector3 p, float r)
+        {
+            foreach (var (c, cr) in circles) if (Flat(p - c).magnitude < cr + r) return true;
+            foreach (var b in boxes)
+            {
+                var e = b.extents + new Vector3(r, 0, r);
+                if (Mathf.Abs(p.x - b.center.x) < e.x && Mathf.Abs(p.z - b.center.z) < e.z) return true;
+            }
+            if ((Stage == 1 || Stage == 4) && Flat(p).magnitude > bound) return true;
+            if (Stage == 0 && (Mathf.Abs(p.x) > 2.5f || p.z < -1.5f || p.z > 39)) return true;
+            return false;
+        }
+
+        public override string CheckTargets()
+        {
+            var cells = Reachable();
+            foreach (var st in stars)
+            {
+                if (st == null) return "a star is gone but not counted";
+                if (!st.gameObject.activeSelf) continue;
+                var p = st.position;
+                if (p.y < .4f || p.y > 4.6f) return "star at a bad height " + p;
+                if (Stage == 4)
+                {
+                    var d = p - cam.transform.position; float elev = Mathf.Atan2(d.y, new Vector2(d.x, d.z).magnitude) * Mathf.Rad2Deg;
+                    if (elev > 36 || elev < -20) return "star outside the camera range, elevation " + elev.ToString("0");
+                    continue;
+                }
+                bool ok = false;
+                for (int i = 0; i < 16 && !ok; i++)
+                {
+                    var q = Flat(p) + new Vector3(Mathf.Cos(i * .39f), 0, Mathf.Sin(i * .39f)) * 1.3f * ((i % 2) + 1) * .5f;
+                    if (!Blocked(q, .5f) && cells.Contains(GridCell(q))) ok = true;
+                }
+                if (!ok) return "star cannot be reached " + p;
+            }
+            int exist = 0; foreach (var st in stars) if (st != null) exist++;
+            if (done + exist < def.goal) return "counter " + done + "/" + def.goal + " but only " + exist + " stars";
+            return null;
+        }
+
+        static Vector2Int GridCell(Vector3 p) => new Vector2Int(Mathf.RoundToInt(p.x * 2), Mathf.RoundToInt(p.z * 2));
+
+        /// Every half-metre cell the character can walk to from where it stands.
+        HashSet<Vector2Int> Reachable()
+        {
+            var seen = new HashSet<Vector2Int>();
+            var q = new Queue<Vector2Int>();
+            var start = GridCell(pos);
+            // only the area round the character and the stars matters
+            var lo = start; var hi = start;
+            foreach (var st in stars) if (st != null) { var c = GridCell(st.position); lo = Vector2Int.Min(lo, c); hi = Vector2Int.Max(hi, c); }
+            lo -= new Vector2Int(16, 16); hi += new Vector2Int(16, 16);
+            seen.Add(start); q.Enqueue(start);
+            int guard = 0;
+            while (q.Count > 0 && guard++ < 60000)
+            {
+                var c = q.Dequeue();
+                foreach (var d in new[] { Vector2Int.right, Vector2Int.left, Vector2Int.up, Vector2Int.down })
+                {
+                    var n = c + d;
+                    if (seen.Contains(n) || n.x < lo.x || n.y < lo.y || n.x > hi.x || n.y > hi.y) continue;
+                    if (Blocked(new Vector3(n.x * .5f, 0, n.y * .5f), .5f)) continue;
+                    seen.Add(n); q.Enqueue(n);
+                }
+            }
+            return seen;
         }
 
         void Assist(PadState p, float dt)

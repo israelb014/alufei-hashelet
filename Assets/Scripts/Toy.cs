@@ -5,6 +5,17 @@ using UnityEngine.Rendering.Universal;
 
 namespace Alufei
 {
+    public class YBillboard : MonoBehaviour
+    {
+        void LateUpdate()
+        {
+            var c = GameObject.Find("WorldCamera");
+            if (c == null) return;
+            var d = transform.position - c.transform.position; d.y = 0;
+            if (d.sqrMagnitude > 1e-4f) transform.rotation = Quaternion.LookRotation(d);
+        }
+    }
+
     /// Soft, rounded, pastel 3D pieces built from code: the toy look of the three worlds.
     public static class Toy
     {
@@ -309,6 +320,69 @@ namespace Alufei
             lgo.transform.rotation = Quaternion.Euler(sun);
             RenderSettings.sun = l;
             return l;
+        }
+
+        /// A soft glowing dot lying flat on the ground (the trail to the next star).
+        public static Transform FlatGlow(Transform parent, Vector3 pos, float size, Color c)
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            Object.Destroy(go.GetComponent<Collider>());
+            go.name = "trail";
+            go.transform.SetParent(parent, false);
+            go.transform.position = pos;
+            go.transform.rotation = Quaternion.Euler(90, 0, 0);
+            go.transform.localScale = Vector3.one * size;
+            var mr = go.GetComponent<MeshRenderer>();
+            glowAdd ??= Unlit(Color.white, Resources.Load<Texture2D>("Art/disc"), true);
+            mr.sharedMaterial = glowAdd;
+            mr.shadowCastingMode = ShadowCastingMode.Off; mr.receiveShadows = false;
+            var mpb = new MaterialPropertyBlock(); mpb.SetColor("_BaseColor", c); mr.SetPropertyBlock(mpb);
+            var holder = new GameObject("trailDot").transform; holder.SetParent(parent, false); holder.position = pos;
+            go.transform.SetParent(holder, true);
+            return holder;
+        }
+
+        /// A tall beam of light that always faces the camera round its vertical axis (the beacon over the next star).
+        public static Transform Beam(Transform parent, float width, float height, Color c)
+        {
+            var root = new GameObject("beacon").transform; root.SetParent(parent, false);
+            var go = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            Object.Destroy(go.GetComponent<Collider>());
+            go.transform.SetParent(root, false);
+            go.transform.localPosition = new Vector3(0, height / 2, 0);
+            go.transform.localScale = new Vector3(width, height, 1);
+            var mr = go.GetComponent<MeshRenderer>();
+            beamMat ??= MakeBeam();
+            mr.sharedMaterial = beamMat;
+            mr.shadowCastingMode = ShadowCastingMode.Off; mr.receiveShadows = false;
+            var mpb = new MaterialPropertyBlock(); mpb.SetColor("_BaseColor", c); mr.SetPropertyBlock(mpb);
+            go.AddComponent<YBillboard>();
+            return root;
+        }
+
+        static Material glowAdd, beamMat;
+        static Material MakeAdditive()
+        {
+            var m = Unlit(Color.white, Resources.Load<Texture2D>("Art/glow"), true);
+            m.SetInt("_DstBlend", (int)BlendMode.One);
+            return m;
+        }
+
+        static Material MakeBeam()
+        {
+            // a vertical gradient: bright at the bottom, fading out upwards, soft at the sides
+            int w = 32, h = 128;
+            var t = new Texture2D(w, h, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+            for (int y = 0; y < h; y++) for (int x = 0; x < w; x++)
+                {
+                    float side = 1 - Mathf.Abs(x / (w - 1f) * 2 - 1);
+                    float up = 1 - y / (h - 1f);
+                    t.SetPixel(x, y, new Color(1, 1, 1, Mathf.Pow(side, 1.6f) * Mathf.Pow(up, 1.3f)));
+                }
+            t.Apply();
+            var m = Unlit(Color.white, t, true);
+            m.SetInt("_DstBlend", (int)BlendMode.One);
+            return m;
         }
 
         /// A reflection probe rendered once, so the glossy toys reflect their own world.
