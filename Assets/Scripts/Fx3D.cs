@@ -110,11 +110,21 @@ namespace Alufei
         public static void Clear() { if (wind != null) Object.Destroy(wind.gameObject); wind = null; if (ps != null) Object.Destroy(ps.gameObject); ps = null; if (soft != null) Object.Destroy(soft.gameObject); soft = null; }
 
         /// A soft glow quad that always faces the camera.
+        /// Glows asked for while the editor composes a scene: they are stored as markers and made at runtime.
+        public static readonly System.Collections.Generic.List<(Vector3 at, float size, Color c)> Pending = new System.Collections.Generic.List<(Vector3, float, Color)>();
+
         public static Transform Glow(Transform parent, Vector3 pos, float size, Color c)
         {
+            if (!Application.isPlaying)
+            {
+                Pending.Add((parent.TransformPoint(pos), size, c));
+                var spot = new GameObject("glowSpot").transform;
+                spot.SetParent(parent, false); spot.localPosition = pos;
+                return spot;
+            }
             glowMat ??= MakeGlow();
             var go = GameObject.CreatePrimitive(PrimitiveType.Quad);
-            Object.Destroy(go.GetComponent<Collider>());
+            Toy.Kill(go.GetComponent<Collider>());
             go.name = "glow";
             go.transform.SetParent(parent, false);
             go.transform.localPosition = pos;
@@ -138,32 +148,5 @@ namespace Alufei
         }
     }
 
-    public class Billboard : MonoBehaviour
-    {
-        void LateUpdate()
-        {
-            var c = Camera.main != null ? Camera.main : FindCam();
-            if (c != null) transform.rotation = c.transform.rotation;
-        }
 
-        static Camera cached;
-        static Camera FindCam()
-        {
-            if (cached == null || !cached.isActiveAndEnabled) cached = GameObject.Find("WorldCamera")?.GetComponent<Camera>();
-            return cached;
-        }
-    }
-
-    /// Spins and bobs a collectable.
-    public class Spin : MonoBehaviour
-    {
-        public float speed = 90, bob = .18f, phase;
-        Vector3 basePos;
-        void Start() { basePos = transform.localPosition; phase = Random.value * 6; }
-        void Update()
-        {
-            transform.localRotation = Quaternion.Euler(0, Time.time * speed + phase * 30, 0);
-            transform.localPosition = basePos + Vector3.up * Mathf.Sin(Time.time * 2.2f + phase) * bob;
-        }
-    }
 }

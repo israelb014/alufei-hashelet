@@ -169,6 +169,14 @@ public class GameMain extends UnityPlayerGameActivity {
         tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "line");
     }
 
+    /** For checking pronunciation: writes one voice line to a WAV file. */
+    public static boolean synth(String text, String path) {
+        if (tts == null || speechState != 1) return false;
+        java.io.File f = new java.io.File(path);
+        f.getParentFile().mkdirs();
+        return tts.synthesizeToFile(text, null, f, "s" + text.hashCode()) == TextToSpeech.SUCCESS;
+    }
+
     public static void stopSpeaking() { if (tts != null) tts.stop(); }
 
     public static boolean speaking() { return tts != null && tts.isSpeaking(); }

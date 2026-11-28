@@ -41,6 +41,7 @@ namespace Alufei
         public int last = -1;
         public float music = .45f, sfx = 1f;
         public bool graphicsHigh = true;
+        public bool musicOn = true, sfxOn = true;
 
         public static Save Data;
         public static string Folder;   // tests point this somewhere else, so they never touch the real save

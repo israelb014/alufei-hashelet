@@ -77,6 +77,19 @@ namespace Alufei
                 if (quick && Array.IndexOf(quickStages, id) < 0) continue;
                 var def = Stages.All[id];
                 float fpsSum = 0; int fpsN = 0;
+                if (def.track == 2)
+                {
+                    // balloon stages: ten seconds without touching anything must not pop a single balloon
+                    var idle = App.I.Show<PlayScreen>(s => { s.def = def; s.Bot = false; });
+                    Pad.Virtual = new PadState();
+                    App.Speed = 3;
+                    float w = 0;
+                    while (w < 10) { w += Time.deltaTime; Pad.Virtual = new PadState(); yield return null; }
+                    App.Speed = 1;
+                    int pops = idle.world != null ? idle.world.done : -1;
+                    Log("idle stage " + (def.track + 1) + "-" + (def.index + 1) + " pops=" + pops + (pops == 0 ? " OK" : " FAILED"));
+                    if (pops != 0) failed = true;
+                }
                 finished = -1;
                 var play = App.I.Show<PlayScreen>(s => { s.def = def; s.Bot = true; });
                 App.Speed = 3;
@@ -116,6 +129,18 @@ namespace Alufei
                 if (!ok) failed = true;
             }
             Pad.Virtual = new PadState();
+            // the press effect, on the big gamepad and on the small one (stages 7-8), for the couch test
+            foreach (var (st, name) in new[] { (0, "10_press_big"), (14, "10_press_small") })
+            {
+                var pp = App.I.Show<PlayScreen>(s => { s.def = Stages.All[st]; s.Bot = false; });
+                Pad.Virtual = new PadState();
+                yield return Wait(1.6f);
+                Pad.Virtual = new PadState { north = true, east = true, r2 = 1, lsRaw = new Vector2(.6f, .6f), ls = new Vector2(.6f, .6f) };
+                yield return Wait(.18f);
+                yield return Shot(name);
+                Pad.Virtual = new PadState();
+                yield return Wait(.3f);
+            }
             // finish screens with progress showing
             var p = Save.Data.profiles[0];
             for (int i = 0; i < 24; i++) p.stars[i] = i < 13 ? 1 + i % 3 : 0;

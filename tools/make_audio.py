@@ -157,11 +157,12 @@ def song(name, bpm, seed, kind='pluck'):
 
 
 def main():
-    effects()
-    song('menu', 104, 1, 'bell')
-    song('garden', 96, 2)
-    song('road', 116, 3, 'pluck')
-    song('fair', 108, 4, 'bell')
+    # since 1.2 the effects and music are Kenney and OpenGameArt CC0 files (tools/fetch_assets.sh);
+    # only the two continuous tones are made here: the trigger tone and the car engine
+    t = t_(1.0)
+    write('tone', np.sin(2 * np.pi * 330 * t) * .8 + .2 * np.sin(2 * np.pi * 660 * t))
+    hum = sum(np.sin(2 * np.pi * f * t) / (k + 1) for k, f in enumerate([80, 160, 240, 320, 400]))
+    write('engine', hum * (1 + .25 * np.sin(2 * np.pi * 20 * t)) * .6)
 
 
 if __name__ == '__main__':

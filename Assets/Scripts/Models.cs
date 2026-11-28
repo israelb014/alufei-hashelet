@@ -40,7 +40,12 @@ namespace Alufei
         {
             var prefab = Get(path);
             if (prefab == null) return new GameObject("missing " + path).transform;
+#if UNITY_EDITOR
+            // while composing a scene in the editor, place real prefab instances
+            var go = Application.isPlaying ? Object.Instantiate(prefab, parent) : (GameObject)UnityEditor.PrefabUtility.InstantiatePrefab(prefab, parent);
+#else
             var go = Object.Instantiate(prefab, parent);
+#endif
             var t = go.transform;
             t.localPosition = pos;
             t.localRotation = Quaternion.Euler(0, yaw, 0);
@@ -48,7 +53,7 @@ namespace Alufei
             foreach (var r in go.GetComponentsInChildren<Renderer>())
             {
                 r.shadowCastingMode = shadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
-                r.lightProbeUsage = LightProbeUsage.Off;
+                r.lightProbeUsage = LightProbeUsage.BlendProbes;
                 r.reflectionProbeUsage = ReflectionProbeUsage.BlendProbesAndSkybox;
             }
             if (cull > 0)

@@ -36,24 +36,24 @@ namespace Alufei
 
         // Voice lines. Short, warm, about the hand and never a button name.
         public const string WalkForward = "דחפו קדימה עם האגודל השמאלי";
-        public const string WalkAny = "הזיזו את האגודל השמאלי לאן שרוצים ללכת";
-        public const string WalkPath = "לכו בשביל עם האגודל השמאלי";
+        public const string WalkAny = "הזיזו את האגודל השמאלי לכל כיוון";
+        public const string WalkPath = "לכו על השביל עם האגודל השמאלי";
         public const string WalkAround = "לכו מסביב לשיחים עם האגודל השמאלי";
         public const string Look = "סובבו עם האגודל הימני כדי להסתכל מסביב";
-        public const string WalkLook = "לכו עם האגודל השמאלי, וסובבו עם האגודל הימני בפינות";
-        public const string Maze = "שני האגודלים ביחד: מצאו את כל הכוכבים ואת התיבה";
-        public const string Steer = "הזיזו את האגודל השמאלי ימינה ושמאלה כדי לפנות";
-        public const string StayOnRoad = "פנו ימינה ושמאלה עם האגודל השמאלי כדי להישאר על הכביש";
-        public const string Gas = "לחצו למטה עם האצבע הימנית כדי לנסוע";
-        public const string Release = "תעזבו כדי לעצור";
-        public const string GasSteer = "לחצו עם האצבע הימנית ופנו עם האגודל השמאלי";
+        public const string WalkLook = "לכו עם האגודל השמאלי. בפינות, סובבו את המבט עם האגודל הימני";
+        public const string Maze = "עם שני האגודלים: אספו את כל הכוכבים, ואז לכו אל האוצר";
+        public const string Steer = "הזיזו את האגודל השמאלי ימינה ושמאלה, כדי לסובב את המכונית";
+        public const string StayOnRoad = "סובבו את המכונית עם האגודל השמאלי, כדי להישאר על הכביש";
+        public const string Gas = "לחצו עם האצבע הימנית כדי לנסוע";
+        public const string Release = "הרימו את האצבע כדי לעצור";
+        public const string GasSteer = "לחצו עם האצבע הימנית, וסובבו את המכונית עם האגודל השמאלי";
         public const string Brake = "לחצו עם האצבע השמאלית כדי לעצור על הקו";
         public const string Aim = "הזיזו את האגודל הימני כדי לכוון לבלון";
-        public const string Shoot = "לחצו למטה עם האצבע הימנית כדי לפוצץ";
+        public const string Shoot = "לחצו עם האצבע הימנית כדי לפוצץ";
         public const string AimShoot = "כוונו עם האגודל הימני ולחצו עם האצבע הימנית";
-        public const string AimWide = "סובבו את האגודל הימני ימינה ושמאלה, למעלה ולמטה";
-        public const string WalkToStand = "לכו עם האגודל השמאלי אל הדוכן הזוהר";
-        public const string WalkAim = "לכו עם האגודל השמאלי, כוונו עם הימני ולחצו עם האצבע הימנית";
+        public const string AimWide = "הזיזו את האגודל הימני לכל הכיוונים, ומצאו את הבלונים";
+        public const string WalkToStand = "לכו עם האגודל השמאלי אל הדוכן עם האור";
+        public const string WalkAim = "לכו עם האגודל השמאלי, כוונו עם האגודל הימני, ולחצו עם האצבע הימנית";
         public static readonly string[] Praise = { "כל הכבוד!", "יופי!", "מעולה!", "איזה יופי!", "מדהים!" };
 
         public static readonly StageDef[] All = Make();

@@ -5,16 +5,6 @@ using UnityEngine.Rendering.Universal;
 
 namespace Alufei
 {
-    public class YBillboard : MonoBehaviour
-    {
-        void LateUpdate()
-        {
-            var c = GameObject.Find("WorldCamera");
-            if (c == null) return;
-            var d = transform.position - c.transform.position; d.y = 0;
-            if (d.sqrMagnitude > 1e-4f) transform.rotation = Quaternion.LookRotation(d);
-        }
-    }
 
     /// Soft, rounded, pastel 3D pieces built from code: the toy look of the three worlds.
     public static class Toy
@@ -67,8 +57,31 @@ namespace Alufei
             if (meshes.TryGetValue(key, out var m)) return m;
             var go = GameObject.CreatePrimitive(t);
             m = go.GetComponent<MeshFilter>().sharedMesh;
-            Object.Destroy(go);
+            Kill(go);
             meshes[key] = m;
+            return m;
+        }
+
+        /// Destroy that also works while the editor composes a scene.
+        public static void Kill(Object o) { if (Application.isPlaying) Object.Destroy(o); else Object.DestroyImmediate(o); }
+
+        /// A flat disc with texture and lightmap coordinates (the ground of every world).
+        public static Mesh DiscMesh()
+        {
+            if (meshes.TryGetValue("disc", out var m)) return m;
+            int seg = 72;
+            var v = new List<Vector3> { Vector3.zero }; var uv = new List<Vector2> { new Vector2(.5f, .5f) }; var t = new List<int>();
+            for (int i = 0; i < seg; i++)
+            {
+                float a = i * Mathf.PI * 2 / seg;
+                v.Add(new Vector3(Mathf.Cos(a) * .5f, 0, Mathf.Sin(a) * .5f));
+                uv.Add(new Vector2(Mathf.Cos(a) * .5f + .5f, Mathf.Sin(a) * .5f + .5f));
+                t.AddRange(new[] { 0, 1 + (i + 1) % seg, 1 + i });
+            }
+            m = new Mesh { name = "disc" };
+            m.SetVertices(v); m.SetUVs(0, uv); m.SetUVs(1, uv); m.SetTriangles(t, 0);
+            m.RecalculateNormals(); m.RecalculateBounds();
+            meshes["disc"] = m;
             return m;
         }
 
@@ -186,6 +199,46 @@ namespace Alufei
             m = new Mesh { name = "cone" };
             m.SetVertices(fv); m.SetTriangles(ft, 0); m.RecalculateNormals(); m.RecalculateBounds();
             meshes["cone"] = m;
+            return m;
+        }
+
+        /// A chunky 3D arrow pointing along +Z (flat-shaded, extruded).
+        public static Mesh ArrowMesh()
+        {
+            if (meshes.TryGetValue("arrow3d", out var m)) return m;
+            var outline = new[] { new Vector2(-.22f, -.9f), new Vector2(.22f, -.9f), new Vector2(.22f, .05f), new Vector2(.6f, .05f), new Vector2(0, .9f), new Vector2(-.6f, .05f), new Vector2(-.22f, .05f) };
+            float h = .16f;
+            var v = new List<Vector3>(); var t = new List<int>();
+            void Tri(Vector3 a, Vector3 b, Vector3 c) { int i = v.Count; v.Add(a); v.Add(b); v.Add(c); t.Add(i); t.Add(i + 1); t.Add(i + 2); }
+            Vector3 Top(Vector2 p) => new Vector3(p.x, h, p.y);
+            Vector3 Bot(Vector2 p) => new Vector3(p.x, -h, p.y);
+            // top and bottom: shaft quad + head triangle
+            int[][] faces = { new[] { 0, 1, 2, 6 }, new[] { 3, 4, 5 } };
+            foreach (var f in faces)
+                for (int i = 1; i + 1 < f.Length; i++)
+                {
+                    Tri(Top(outline[f[0]]), Top(outline[f[i + 1]]), Top(outline[f[i]]));
+                    Tri(Bot(outline[f[0]]), Bot(outline[f[i]]), Bot(outline[f[i + 1]]));
+                }
+            for (int i = 0; i < outline.Length; i++)
+            {
+                var a = outline[i]; var b = outline[(i + 1) % outline.Length];
+                Tri(Bot(a), Top(a), Top(b)); Tri(Bot(a), Top(b), Bot(b));
+            }
+            m = new Mesh { name = "arrow3d" };
+            m.SetVertices(v); m.SetTriangles(t, 0);
+            // make every face point outwards
+            var tri = m.triangles; var vs = m.vertices;
+            for (int i = 0; i < tri.Length; i += 3)
+            {
+                var c = (vs[tri[i]] + vs[tri[i + 1]] + vs[tri[i + 2]]) / 3;
+                var n = Vector3.Cross(vs[tri[i + 1]] - vs[tri[i]], vs[tri[i + 2]] - vs[tri[i]]);
+                var outward = Mathf.Abs(c.y) > h * .99f ? new Vector3(0, c.y, 0) : new Vector3(c.x, 0, c.z - .05f);
+                if (Vector3.Dot(n, outward) < 0) { int k = tri[i + 1]; tri[i + 1] = tri[i + 2]; tri[i + 2] = k; }
+            }
+            m.triangles = tri;
+            m.RecalculateNormals(); m.RecalculateBounds();
+            meshes["arrow3d"] = m;
             return m;
         }
 
@@ -326,7 +379,7 @@ namespace Alufei
         public static Transform FlatGlow(Transform parent, Vector3 pos, float size, Color c)
         {
             var go = GameObject.CreatePrimitive(PrimitiveType.Quad);
-            Object.Destroy(go.GetComponent<Collider>());
+            Kill(go.GetComponent<Collider>());
             go.name = "trail";
             go.transform.SetParent(parent, false);
             go.transform.position = pos;
@@ -347,7 +400,7 @@ namespace Alufei
         {
             var root = new GameObject("beacon").transform; root.SetParent(parent, false);
             var go = GameObject.CreatePrimitive(PrimitiveType.Quad);
-            Object.Destroy(go.GetComponent<Collider>());
+            Kill(go.GetComponent<Collider>());
             go.transform.SetParent(root, false);
             go.transform.localPosition = new Vector3(0, height / 2, 0);
             go.transform.localScale = new Vector3(width, height, 1);

@@ -83,6 +83,7 @@ namespace Alufei
         {
             Sound.Music("m_menu");
             if (Testing) { gameObject.AddComponent<SelfTest>(); return; }
+            if (Native.IntentFlag("ttsdump")) StartCoroutine(Voice.Dump());
             Show<WhoScreen>();
             if (!Pad.Connected) OpenConnect(true);
             Updater.Check();
@@ -90,6 +91,8 @@ namespace Alufei
 
         public T Show<T>(Action<T> setup = null) where T : Scr
         {
+            // new screens build in the main scene, never in a stage scene that is about to unload
+            UnityEngine.SceneManagement.SceneManager.SetActiveScene(UnityEngine.SceneManagement.SceneManager.GetSceneAt(0));
             var old = current;
             var go = Ui.Fill(Ui.Node(screens, typeof(T).Name));
             go.gameObject.AddComponent<CanvasGroup>();

@@ -3,18 +3,22 @@ using UnityEngine;
 
 namespace Alufei
 {
-    /// Effects, background music (quiet, ducked while the voice speaks) and the rising tone of a trigger.
+    /// Effects (Kenney CC0, a few variations of each, picked at random so they do not get tiring), quiet music
+    /// (OpenGameArt CC0, a different track per world, ducked while the voice speaks), the rising tone of a trigger
+    /// and the car engine. Music and effects can each be switched off in the pause card.
     public static class Sound
     {
-        public static readonly string[] Effects = { "click", "tick", "pop", "collect", "sparkle", "success", "coin", "whoosh", "star", "confetti", "boing", "tone", "chest", "bump", "ding", "puff", "connect", "sticker", "engine" };
+        public static readonly string[] Effects = { "click", "tick", "press", "pop", "collect", "sparkle", "success", "coin", "whoosh", "star", "confetti", "boing", "tone", "chest", "bump", "ding", "puff", "connect", "sticker", "engine" };
         public static readonly string[] Tracks = { "m_menu", "m_garden", "m_road", "m_fair" };
 
-        static readonly Dictionary<string, AudioClip> clips = new Dictionary<string, AudioClip>();
-        static AudioSource music, tone;
+        static Dictionary<string, List<AudioClip>> clips;
+        static readonly Dictionary<string, AudioClip> last = new Dictionary<string, AudioClip>();
+        static AudioSource music, tone, engine;
         static readonly List<AudioSource> pool = new List<AudioSource>();
         static GameObject host;
         static string playing;
         static float duck = 1, fade = 1;
+        const float MusicLevel = .32f;   // quieter than 1.1
 
         public static void Init(GameObject on)
         {
@@ -28,22 +32,46 @@ namespace Alufei
             for (int i = 0; i < 10; i++) { var s = on.AddComponent<AudioSource>(); s.playOnAwake = false; pool.Add(s); }
         }
 
+        /// All clips, grouped by name: "pop", "pop_2", "pop_3" are three takes of "pop".
+        static void Load()
+        {
+            if (clips != null) return;
+            clips = new Dictionary<string, List<AudioClip>>();
+            foreach (var c in Resources.LoadAll<AudioClip>("Audio"))
+            {
+                string n = c.name;
+                int u = n.LastIndexOf('_');
+                if (u > 0 && int.TryParse(n.Substring(u + 1), out _)) n = n.Substring(0, u);
+                if (!clips.TryGetValue(n, out var list)) clips[n] = list = new List<AudioClip>();
+                list.Add(c);
+            }
+        }
+
+        /// One take of a sound, never the same one twice in a row when there are more.
         static AudioClip Clip(string name)
         {
-            if (!clips.TryGetValue(name, out var c)) clips[name] = c = Resources.Load<AudioClip>("Audio/" + name);
-            if (c == null) Debug.LogWarning("Missing sound " + name);
-            return c;
+            Load();
+            if (!clips.TryGetValue(name, out var list) || list.Count == 0) { Debug.LogWarning("Missing sound " + name); return null; }
+            if (list.Count == 1) return list[0];
+            last.TryGetValue(name, out var prev);
+            AudioClip pick;
+            do pick = list[Random.Range(0, list.Count)]; while (pick == prev);
+            last[name] = pick;
+            return pick;
         }
+
+        public static bool MusicOn => Save.Data.musicOn;
+        public static bool SfxOn => Save.Data.sfxOn;
 
         public static void Play(string name, float volume = 1, float pitch = 1)
         {
-            if (host == null) return;
+            if (host == null || !SfxOn) return;
             var c = Clip(name);
             if (c == null) return;
             AudioSource free = null;
             foreach (var s in pool) if (!s.isPlaying) { free = s; break; }
             free ??= pool[0];
-            free.clip = c; free.pitch = pitch; free.volume = volume * Save.Data.sfx;
+            free.clip = c; free.pitch = pitch * Random.Range(.97f, 1.03f); free.volume = volume * .8f * Save.Data.sfx;
             free.Play();
         }
 
@@ -63,20 +91,21 @@ namespace Alufei
         public static void Tone(float amount)
         {
             if (tone == null) return;
-            if (amount > .02f && !tone.isPlaying) tone.Play();
-            tone.volume = Mathf.MoveTowards(tone.volume, amount > .02f ? .35f * Save.Data.sfx : 0, Time.unscaledDeltaTime * 4);
+            bool on = amount > .02f && SfxOn;
+            if (on && !tone.isPlaying) tone.Play();
+            tone.volume = Mathf.MoveTowards(tone.volume, on ? .22f * Save.Data.sfx : 0, Time.unscaledDeltaTime * 4);
             tone.pitch = .7f + amount * .9f;
             if (tone.volume <= 0 && tone.isPlaying) tone.Stop();
         }
 
-        static AudioSource engine;
         /// The car's engine: a soft hum whose pitch climbs with speed.
         public static void Engine(float speed, bool on)
         {
             if (host == null) return;
             if (engine == null) { engine = host.AddComponent<AudioSource>(); engine.loop = true; engine.playOnAwake = false; engine.clip = Clip("engine"); engine.volume = 0; }
+            on &= SfxOn;
             if (on && !engine.isPlaying) engine.Play();
-            engine.volume = Mathf.MoveTowards(engine.volume, on ? (.12f + .16f * speed) * Save.Data.sfx : 0, Time.deltaTime * 2);
+            engine.volume = Mathf.MoveTowards(engine.volume, on ? (.1f + .14f * speed) * Save.Data.sfx : 0, Time.deltaTime * 2);
             engine.pitch = .75f + speed * 1.05f;
             engine.mute = Time.timeScale == 0;
         }
@@ -86,8 +115,8 @@ namespace Alufei
         public static void Tick(bool speaking)
         {
             if (music == null) return;
-            duck = Mathf.MoveTowards(duck, speaking ? .35f : 1, Time.unscaledDeltaTime * 3);
-            music.volume = Save.Data.music * .55f * duck * fade;
+            duck = Mathf.MoveTowards(duck, speaking ? .3f : 1, Time.unscaledDeltaTime * 3);
+            music.volume = MusicOn ? Save.Data.music * MusicLevel * duck * fade : 0;
         }
     }
 }

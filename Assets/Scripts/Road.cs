@@ -7,7 +7,7 @@ namespace Alufei
     /// along the loop and offset from the middle), so it can never leave the road and never reach an end.
     public class Road : World
     {
-        public const string StopHere = "עצרו על הקו הזוהר";
+        public const string StopHere = "עצרו על הקו הצהוב";
 
         readonly List<Vector3> pts = new List<Vector3>();
         float[] yaw, curve;   // degrees, and radians per metre
@@ -29,16 +29,52 @@ namespace Alufei
 
         public override void Build()
         {
-            var sun = Toy.Environment(Ui.Hex("#8FD0FF"), Ui.Hex("#D6EEFF"), Ui.Hex("#83C964"), Ui.Hex("#DCEFFF"), 50, 180, new Vector3(48, -40, 0));
-            sun.transform.SetParent(transform, false);
+            Setup();
+            if (data == null) Layout(); else Load(data);
+            Dynamic();
+        }
+
+        void Setup()
+        {
             auto = Stage <= 1;
             gasStage = !auto;
             brakeStage = Stage == 5 || Stage == 7;
             width = Stage == 6 ? 7.5f : Stage == 7 ? 8.5f : 10.5f;
             vmax = new[] { 9f, 9f, 10, 8, 10, 10, 13, 12 }[Stage];   // twice the speeds of 1.0
             release = brakeStage ? 1.6f : 7f;   // quick but smooth slow-down when the trigger is let go
+        }
+
+        /// The static part: the loop, the road, the town round it. The composer builds it into the scene.
+        public void Layout()
+        {
+            if (yaw == null) Setup();
+            var sun = Toy.Environment(Ui.Hex("#8FD0FF"), Ui.Hex("#D6EEFF"), Ui.Hex("#83C964"), Ui.Hex("#DCEFFF"), 50, 180, new Vector3(48, -40, 0));
+            sun.transform.SetParent(transform, false);
             MakeTrack();
             DrawTrack();
+        }
+
+        public void Export(StageData d)
+        {
+            d.track = 1; d.index = Stage; d.width = width;
+            d.trackPts.AddRange(pts);
+            for (int i = 0; i < cheerSpots.Count; i++) { d.cheerModels.Add(cheerSpots[i].model); d.cheers.Add(cheerSpots[i].at); }
+        }
+
+        void Load(StageData d)
+        {
+            pts.AddRange(d.trackPts);
+            float total = 0;
+            for (int i = 0; i < pts.Count; i++) total += Vector3.Distance(pts[i], pts[(i + 1) % pts.Count]);
+            Prepare(total / pts.Count);
+            for (int i = 0; i < d.cheers.Count; i++) cheerSpots.Add((d.cheerModels[i], d.cheers[i]));
+        }
+
+        readonly List<(string model, Vector4 at)> cheerSpots = new List<(string, Vector4)>();
+
+        void Dynamic()
+        {
+            foreach (var (m, at) in cheerSpots) Cheer.Make(transform, m, at, at.w);
             MakeCar();
             if (Stage == 2 || Stage == 5) { linesLeft = def.goal; AddLine(26); }
             else if (Stage == 7) { linesLeft = 2; AddLine(110); }
@@ -96,6 +132,12 @@ namespace Alufei
                     acc += seg; j++;
                 }
             }
+            Prepare(step);
+        }
+
+        /// Length, heading and curvature of the loop, from its points (also for a loop read from the scene).
+        void Prepare(float step)
+        {
             length = pts.Count * step;
             yaw = new float[pts.Count]; curve = new float[pts.Count];
             for (int i = 0; i < pts.Count; i++)
@@ -139,8 +181,8 @@ namespace Alufei
 
         void DrawTrack()
         {
-            Ground.Disc(transform, new Vector3(0, -.06f, 0), 900, Ground.Make(Ui.Hex("#7CC85A"), Ui.Hex("#A6DB78"), 120));
-            var lanes = Toy.Stripes(new[] { Ui.Hex("#FF8A8A"), Ui.Hex("#FFD27A"), Ui.Hex("#8EDB8E"), Ui.Hex("#8CC4FF") }, 64, 4);
+            Ground.Disc(transform, new Vector3(0, -.06f, 0), 900, Ground.Make(Ui.Hex("#7CC85A"), Ui.Hex("#A6DB78"), 120, .04f));
+            var lanes = Toy.Stripes(new[] { Ui.Hex("#FF5A5A"), Ui.Hex("#FFD23F"), Ui.Hex("#43C463"), Ui.Hex("#3D8BFF") }, 64, 4);   // bright primaries
             Toy.Mesh(transform, Toy.Ribbon(pts, width, .03f, true), Toy.TexLit(lanes, .15f));
             var curbTex = new Texture2D(4, 2, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Point };
             curbTex.SetPixels(new[] { Color.white, Color.white, Color.white, Color.white, Ui.Hex("#FF7A7A"), Ui.Hex("#FF7A7A"), Ui.Hex("#FF7A7A"), Ui.Hex("#FF7A7A") });
@@ -227,7 +269,7 @@ namespace Alufei
                 for (int j = 0; j < 3; j++)
                 {
                     var p = Pos(i + j * 1.6f, side * (width / 2 + 4.6f + (j % 2) * .8f));
-                    Cheer.Make(transform, people[(g * 3 + j) % people.Length], p, YawAt(i) + (side > 0 ? -90 : 90));
+                    cheerSpots.Add((people[(g * 3 + j) % people.Length], new Vector4(p.x, p.y, p.z, YawAt(i) + (side > 0 ? -90 : 90))));
                 }
             }
         }
@@ -386,6 +428,7 @@ namespace Alufei
 
             Coins();
             Lines(p, dt);
+            ShowWay();
             // failsafe: coin stages always have coins ahead, stop stages always have the next line
             if (Stage != 2 && Stage != 5) { coins.RemoveAll(c => c.t == null); while (coins.Count < 6) Respawn(); }
             if (linesLeft > 0 && lines.Count == 0) AddLine(s + 30);
@@ -477,6 +520,22 @@ namespace Alufei
                 need = approach ? new Need(Part.R2, Hint.R2Release, Stages.Release) : new Need(Part.R2, Hint.R2Press, Stages.Gas);
             else
                 need = approach ? new Need(Part.L2 | Part.LS, Hint.L2Press, Stages.Brake) : new Need(Part.LS | Part.R2, Hint.GasSteer, Stages.GasSteer);
+        }
+
+        Guide guide;
+        readonly List<Vector3> way = new List<Vector3>();
+
+        /// A trail of light dots along the road to the next coin or stop line, a beam above it, an arrow above the car.
+        void ShowWay()
+        {
+            guide ??= Guide.Make(transform);
+            float goalS = float.MaxValue, goalD = 0; Vector3? goal = null;
+            foreach (var c in coins) { float a = Ahead(c.s); if (a > 2 && a < goalS) { goalS = a; goalD = c.d; goal = c.t.position; } }
+            if (lines.Count > 0) { float a = Ahead(lines[0].s); if (a > -2 && a < goalS) { goalS = a; goalD = 0; goal = Pos(lines[0].s, 0); } }
+            way.Clear();
+            if (goal.HasValue)
+                for (float k = 0; k <= 1.001f; k += 1f / 14) way.Add(Pos(s + goalS * k, Mathf.Lerp(d, goalD, Mathf.SmoothStep(0, 1, k))));
+            guide.Show(way, goal, car.position + Vector3.up * 3.1f, 2.2f, .9f);
         }
 
         public override string CheckTargets()

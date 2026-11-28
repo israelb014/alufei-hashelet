@@ -100,7 +100,7 @@ namespace Alufei
             Ui.Img(b, "disc", Ui.Green, new Vector2(0, 210), new Vector2(150, 150));
             Ui.Icon(b, "ic_download", Color.white, new Vector2(0, 210), 90);
             Ui.Text(b, "יש גרסה חדשה!", 96, Ui.Cream, new Vector2(0, 60), new Vector2(1100, 130));
-            Ui.Text(b, "גרסה " + version + ". ההתקדמות של כולם נשמרת.", 46, Ui.Cream.A(.8f), new Vector2(0, -40), new Vector2(1100, 70), TMPro.TextAlignmentOptions.Center, false);
+            Ui.Text(b, "גרסה " + version + ". כל הכוכבים והמדבקות נשארים.", 46, Ui.Cream.A(.8f), new Vector2(0, -40), new Vector2(1100, 70), TMPro.TextAlignmentOptions.Center, false);
             layer.first = Ui.Button(b, "לעדכן עכשיו", Ui.Green, new Vector2(250, -200), new Vector2(460, 130), Begin);
             Ui.Button(b, "אחר כך", Ui.Purple, new Vector2(-250, -200), new Vector2(420, 130), Back);
             Ui.PopIn(b, 0, .35f);
@@ -116,11 +116,11 @@ namespace Alufei
         {
             waitingPermission = true;
             var b = NewBox(820);
-            Ui.Text(b, "פעם אחת בלבד: לאשר התקנה", 76, Ui.Cream, new Vector2(0, 300), new Vector2(1150, 110));
+            Ui.Text(b, "צריך לאשר את זה רק פעם אחת", 76, Ui.Cream, new Vector2(0, 300), new Vector2(1150, 110));
             string[] steps = {
                 "1. לחצו על 'פתחו הגדרות' למטה.",
-                "2. הפעילו את המתג 'התרת התקנה ממקור זה'.",
-                "3. חזרו למשחק בכפתור 'חזרה' של הטלפון.",
+                "2. הדליקו את המתג 'אפשר מהמקור הזה'.",
+                "3. חזרו למשחק עם כפתור החזרה של הטלפון.",
             };
             for (int i = 0; i < steps.Length; i++)
                 Ui.Text(b, steps[i], 50, Ui.Cream.A(.9f), new Vector2(0, 160 - i * 95), new Vector2(1100, 80), TMPro.TextAlignmentOptions.Right, false);

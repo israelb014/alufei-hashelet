@@ -55,6 +55,24 @@ namespace Alufei
         readonly Dictionary<Transform, Vector3> tipLocal = new Dictionary<Transform, Vector3>();
         readonly Dictionary<string, float> swingSign = new Dictionary<string, float>();
         Image arrowL, arrowR, arrowTrig;
+        Part held;                       // parts pressed this frame
+        readonly Dictionary<Part, float> popAt = new Dictionary<Part, float>();
+        static readonly Part[] All = { Part.LS, Part.RS, Part.L2, Part.R2, Part.L1, Part.R1, Part.South, Part.East, Part.North, Part.West, Part.Dpad, Part.Options, Part.Create, Part.Home, Part.Touchpad };
+
+        /// The colour a part lights up in when pressed: the face buttons in their own colours,
+        /// sticks and triggers in the track colour, the small buttons in gold.
+        Color PressColor(Part p) => p switch
+        {
+            Part.North => Ui.Hex("#22D36B"),
+            Part.East => Ui.Hex("#FF3B4E"),
+            Part.South => Ui.Hex("#2F86FF"),
+            Part.West => Ui.Hex("#FF5FD2"),
+            Part.LS or Part.RS or Part.L2 or Part.R2 => accent,
+            _ => Ui.Hex("#FFC21A"),
+        };
+
+        /// Effects keep a minimum size on screen, so a press reads from the couch even on the small gamepad.
+        float MinScreen(float padSize, float canvasMin) => Mathf.Max(1, canvasMin / Mathf.Max(1, padSize * Mathf.Abs(root.localScale.x)));
         MaterialPropertyBlock mpb;
         readonly List<Spark> sparks = new List<Spark>();
 
@@ -105,6 +123,8 @@ namespace Alufei
             Lights();
             int slot = slots++;
             stage = new GameObject("PadStage" + slot).transform;
+            // always in the main scene: a stage scene that unloads must never take the gamepad with it
+            UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(stage.gameObject, UnityEngine.SceneManagement.SceneManager.GetSceneAt(0));
             stage.position = new Vector3(4000 + (slot % 16) * 40, 2000 + (slot / 16) * 40, 0);
             frame = new GameObject("frame").transform;
             frame.SetParent(stage, false);
@@ -293,9 +313,23 @@ namespace Alufei
             // positive pitch tips the top edge away; negative brings it towards the camera to show the triggers
             tiltT.localRotation = Quaternion.AngleAxis(yawFree + breathe * .8f, Vector3.up) * Quaternion.AngleAxis(14 - tiltNow + pitchFree + breathe, Vector3.right);
 
+            // a press: sparkles, a pop, a soft sound; holding keeps the part lit in its colour
+            var was = held;
+            held = Part.None;
+            foreach (var part in All) if (Pad.Using(part, s)) held |= part;
+            if (live)
+                foreach (var part in All)
+                    if ((held & part) != 0 && (was & part) == 0)
+                    {
+                        popAt[part] = now;
+                        Burst(part, PressColor(part), 16);
+                        if (!freePlay) Sound.Play("press", .35f);
+                    }
+
             Sticks(s, now);
             Buttons(s);
             Triggers(s, now);
+            Pops(now);
             Thumbs(now);
             Paint(s, pulse);
             Halos(s, pulse, dt);
@@ -421,6 +455,24 @@ namespace Alufei
             t.localScale = new Vector3(sc.x * Mathf.Lerp(1, stretch, Mathf.Abs(axisLocal.x)), sc.y * Mathf.Lerp(1, stretch, Mathf.Abs(axisLocal.y)), sc.z * Mathf.Lerp(1, stretch, Mathf.Abs(axisLocal.z)));
         }
 
+        /// A quick scale pop on the part that was just pressed, on top of its physical movement.
+        void Pops(float now)
+        {
+            foreach (var part in All)
+            {
+                string n = part switch
+                {
+                    Part.LS => "StickL", Part.RS => "StickR", Part.L2 => "TriggerL", Part.R2 => "TriggerR", Part.L1 => "BumperL", Part.R1 => "BumperR",
+                    Part.North => "BtnTriangle", Part.East => "BtnCircle", Part.South => "BtnCross", Part.West => "BtnSquare",
+                    Part.Dpad => "Dpad", Part.Options => "BtnOptions", Part.Create => "BtnCreate", Part.Home => "BtnHome", Part.Touchpad => "Touchpad", _ => null
+                };
+                if (n == null || !parts.TryGetValue(n, out var t) || !rest.TryGetValue(t, out var r)) continue;
+                float k = popAt.TryGetValue(part, out var at) ? Mathf.Clamp01((now - at) / .28f) : 1;
+                float pop = k < 1 ? Mathf.Sin(k * Mathf.PI) * .32f : 0;
+                t.localScale = r.scale * (1 + pop);
+            }
+        }
+
         void Show(string name, bool on)
         {
             if (parts.TryGetValue(name, out var t) && t.gameObject.activeSelf != on) t.gameObject.SetActive(on);
@@ -440,9 +492,9 @@ namespace Alufei
                 else if (skin) { }
                 else if (isGold) { c = Color.Lerp(c, Ui.Gold, .7f); e = Ui.Gold * (.35f + .3f * pulse); }
                 else if (on) { c = Color.Lerp(c, accent, .55f); e = accent * (.25f + .45f * pulse) * (.8f + .2f * boost); }
-                else if (used) { c = Color.Lerp(c, Ui.GlowC, .45f); e = Ui.GlowC * .6f; }
+                else if (used) { var pc = PressColor(part); c = Color.Lerp(c, pc, .85f); e = pc * 1.6f; }
                 else if (anyActive) c *= new Color(.6f, .61f, .65f, 1);
-                if (used && on) e *= 1.6f;
+                if (used && on) { var pc = PressColor(part); c = Color.Lerp(c, pc, .85f); e = pc * 1.8f; }
                 mpb.Clear();
                 mpb.SetColor("_BaseColor", c);
                 mpb.SetColor("_EmissionColor", e);
@@ -456,12 +508,20 @@ namespace Alufei
             {
                 bool isGold = (gold & kv.Key) != 0;
                 bool on = (active & kv.Key) != 0 || isGold;
+                bool pressed = (held & kv.Key) != 0;
                 Color c = isGold ? Ui.Gold : accent;
                 float a = on ? .5f + .45f * pulse : 0;
-                if (!on && Pad.Using(kv.Key, s)) { on = true; a = .7f; c = Ui.GlowC; }
-                kv.Value.color = Color.Lerp(kv.Value.color, c.A(a), 1 - Mathf.Exp(-dt * 12));
+                float size = 1 + (on ? .08f * pulse * boost : 0);
+                if (pressed)
+                {
+                    // a big pulsing halo in the part's own colour, instantly on
+                    float fast = .5f + .5f * Mathf.Sin(Time.unscaledTime * 12);
+                    c = PressColor(kv.Key); a = .85f + .15f * fast; size = 1.35f + .2f * fast;
+                    kv.Value.color = c.A(a);
+                }
+                else kv.Value.color = Color.Lerp(kv.Value.color, c.A(a), 1 - Mathf.Exp(-dt * 12));
                 if (kv.Value.color.a > .01f) kv.Value.rectTransform.anchoredPosition = PartPos(kv.Key);
-                kv.Value.rectTransform.localScale = Vector3.one * (on ? 1 + .08f * pulse * boost : 1);
+                kv.Value.rectTransform.localScale = Vector3.one * size * MinScreen(kv.Value.rectTransform.sizeDelta.x, 170);
             }
         }
 
@@ -596,7 +656,8 @@ namespace Alufei
                 for (int i = 0; i < count; i++)
                 {
                     float a = Random.value * Mathf.PI * 2;
-                    var sp = new Spark { i = Ui.Img(root, "sparkle", color ?? Color.Lerp(Color.white, accent, Random.value * .6f), at, Vector2.one * Random.Range(40, 90)), v = new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * Random.Range(300, 700), life = 1, spin = Random.Range(-300, 300) };
+                    float big = MinScreen(70, 34);
+                    var sp = new Spark { i = Ui.Img(root, "sparkle", color ?? Color.Lerp(Color.white, accent, Random.value * .6f), at, Vector2.one * Random.Range(40, 90) * big), v = new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * Random.Range(300, 700) * Mathf.Sqrt(big), life = 1, spin = Random.Range(-300, 300) };
                     sparks.Add(sp);
                 }
             }
@@ -614,6 +675,7 @@ namespace Alufei
                 r.anchoredPosition += s.v * dt;
                 r.localRotation = Quaternion.Euler(0, 0, r.localEulerAngles.z + s.spin * dt);
                 r.localScale = Vector3.one * Mathf.Min(1, s.life * 2);
+                s.i.transform.SetAsLastSibling();
                 s.i.color = s.i.color.A(Mathf.Min(1, s.life * 1.5f));
                 r.SetAsLastSibling();
             }

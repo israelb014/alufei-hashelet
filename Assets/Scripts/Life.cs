@@ -234,8 +234,9 @@ namespace Alufei
 
         public static GameObject Disc(Transform parent, Vector3 center, float diameter, Material m)
         {
-            var go = Toy.Part(parent, Toy.Prim(PrimitiveType.Cylinder), Color.white, center, new Vector3(diameter, .05f, diameter), default, .1f, 0, false);
+            var go = Toy.Part(parent, Toy.DiscMesh(), Color.white, center + Vector3.up * .05f, new Vector3(diameter, 1, diameter), default, .1f, 0, false);
             go.GetComponent<MeshRenderer>().sharedMaterial = m;
+            go.name = "ground";
             return go;
         }
     }

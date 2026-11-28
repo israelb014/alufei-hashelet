@@ -294,7 +294,7 @@ namespace Alufei
             for (int i = 0; i < 3; i++) Ui.Img(ph, "ic_wave", Ui.Hex("#BFD3FF"), new Vector2(-30, -10), new Vector2(110, 110)).name = "wave" + i;
 
             waiting = Ui.Node(r, "waiting", new Vector2(0, -350), Vector2.zero);
-            Ui.Text(waiting, "לחצו יחד על הכפתור הקטן ועל הכפתור העגול עד שהאור מהבהב", 46, Ui.Cream.A(.9f), new Vector2(0, 40), new Vector2(1500, 70), TextAlignmentOptions.Center, false);
+            Ui.Text(waiting, "לחצו יחד על הכפתור הקטן ועל הכפתור העגול, עד שהאור מהבהב בכחול", 46, Ui.Cream.A(.9f), new Vector2(0, 40), new Vector2(1500, 70), TextAlignmentOptions.Center, false);
             layer.first = Ui.Button(waiting, "פתחו הגדרות בלוטות'", Ui.Hex("#3D7BFF"), new Vector2(0, -70), new Vector2(760, 116), Native.OpenBluetoothSettings, "ic_bluetooth", 54);
 
             connected = Ui.Node(r, "connected", new Vector2(0, -300), Vector2.zero);
@@ -363,7 +363,7 @@ namespace Alufei
                 b.name = "bg";
             }
             var safe = Kit.Safe(r);
-            Kit.Title(safe, "תלחצו על מה שבא לכם!", .5f, 100);
+            Kit.Title(safe, "לחצו על מה שבא לכם!", .5f, 100);
             pad = MirrorPad.Make(r, Vector2.zero, .5f);
             pad.Fit(new Vector2(0, -90), new Vector2(1500, 860));
             pad.dim = false; pad.freePlay = true;
@@ -373,7 +373,7 @@ namespace Alufei
             exitRing = Ui.Img(exit.transform, "ring", Ui.Gold, Vector2.zero, new Vector2(170, 170));
             exitRing.type = Image.Type.Filled; exitRing.fillMethod = Image.FillMethod.Radial360; exitRing.fillAmount = 0;
             layer.back = null;   // circle launches a balloon here
-            Voice.Say("תלחצו על מה שבא לכם!");
+            Voice.Say("לחצו על מה שבא לכם!");
             Sound.Music("m_menu");
         }
 
@@ -720,7 +720,7 @@ namespace Alufei
             Ui.ShadowCard(card, Vector2.zero, new Vector2(360, 380), Ui.Cream);
             var stImg = Ui.Img(card, AlbumScreen.Sticker(def.Id), Color.white, new Vector2(0, 36), new Vector2(250, 250));
             Ui.Img(card, "sparkle", Color.white, new Vector2(-115, 140), new Vector2(50, 50)).gameObject.AddComponent<Twinkle>();
-            Ui.Text(card, newSticker ? "קיבלת מדבקה!" : "המדבקה באלבום!", 50, Ui.Ink, new Vector2(0, -135), new Vector2(320, 76));
+            Ui.Text(card, newSticker ? "קיבלתם מדבקה!" : "המדבקה כבר באלבום!", 50, Ui.Ink, new Vector2(0, -135), new Vector2(320, 76));
             // the sticker spins in, turning in 3D, and lands in place with a squash and a burst of confetti
             card.localScale = Vector3.zero;
             Ui.Tween(1.7f, _ => { }, () =>
@@ -753,7 +753,7 @@ namespace Alufei
             }
             else layer.first = Ui.Button(r, "למפה", Ui.Purple, new Vector2(390, y), new Vector2(360, 124), Back);
             Sound.Play("success");
-            Voice.Say(newSticker ? "כל הכבוד! קיבלת מדבקה!" : "כל הכבוד!");
+            Voice.Say(newSticker ? "כל הכבוד! קיבלתם מדבקה!" : "כל הכבוד!");
             Sound.Music("m_menu");
         }
 
@@ -779,18 +779,23 @@ namespace Alufei
         {
             Open = true;
             Ui.Fill(Ui.Img(r, null, new Color(0, 0, 0, .65f), Vector2.zero, Vector2.zero, true).rectTransform);
-            var card = Ui.ShadowCard(r, Vector2.zero, new Vector2(760, 860), Ui.Navy2);
-            Ui.Img(card.transform, "card_outline", Color.white.A(.15f), Vector2.zero, new Vector2(760, 860));
-            Ui.Icon(card.transform, "ic_pause", Ui.Cream, new Vector2(0, 330), 100);
-            layer.first = Ui.Button(card.transform, "להמשיך", Ui.Green, new Vector2(0, 175), new Vector2(560, 125), Back, "ic_play", 60);
-            Ui.Button(card.transform, "להתחיל מחדש", Ui.Hex("#FF9A2E"), new Vector2(0, 25), new Vector2(560, 125), () => { Close(); play.Restart(); }, "ic_restart", 56);
-            Ui.Button(card.transform, "למפה", Ui.Purple, new Vector2(0, -125), new Vector2(560, 125), () => { Close(); App.I.Show<MapScreen>(); }, "ic_map", 60);
-            gfx = Ui.Button(card.transform, Gfx(), Ui.Navy3, new Vector2(0, -290), new Vector2(560, 110), () => { Quality.Toggle(); Ui.Set(gfx.GetComponentInChildren<TMPro.TextMeshProUGUI>(), Gfx()); }, "ic_gear", 46);
+            var card = Ui.ShadowCard(r, Vector2.zero, new Vector2(840, 920), Ui.Navy2);
+            Ui.Img(card.transform, "card_outline", Color.white.A(.15f), Vector2.zero, new Vector2(840, 920));
+            Ui.Icon(card.transform, "ic_pause", Ui.Cream, new Vector2(0, 375), 84);
+            layer.first = Ui.Button(card.transform, "להמשיך", Ui.Green, new Vector2(0, 240), new Vector2(600, 118), Back, "ic_play", 58);
+            Ui.Button(card.transform, "להתחיל מחדש", Ui.Hex("#FF9A2E"), new Vector2(0, 105), new Vector2(600, 118), () => { Close(); play.Restart(); }, "ic_restart", 54);
+            Ui.Button(card.transform, "למפה", Ui.Purple, new Vector2(0, -30), new Vector2(600, 118), () => { Close(); App.I.Show<MapScreen>(); }, "ic_map", 58);
+            gfx = Ui.Button(card.transform, Gfx(), Ui.Navy3, new Vector2(0, -170), new Vector2(600, 104), () => { Quality.Toggle(); Ui.Set(gfx.GetComponentInChildren<TMPro.TextMeshProUGUI>(), Gfx()); }, "ic_gear", 44);
+            // music and sound effects switch off separately, saved on this phone
+            mus = Ui.Button(card.transform, Mus(), Ui.Navy3, new Vector2(165, -305), new Vector2(330, 104), () => { Save.Data.musicOn = !Save.Data.musicOn; Save.Write(); Ui.Set(mus.GetComponentInChildren<TMPro.TextMeshProUGUI>(), Mus()); }, null, 38);
+            sfx = Ui.Button(card.transform, Sfx(), Ui.Navy3, new Vector2(-165, -305), new Vector2(330, 104), () => { Save.Data.sfxOn = !Save.Data.sfxOn; Save.Write(); Ui.Set(sfx.GetComponentInChildren<TMPro.TextMeshProUGUI>(), Sfx()); }, null, 38);
             Ui.PopIn(card.transform, 0, .3f);
         }
 
-        Btn gfx;
+        Btn gfx, mus, sfx;
         static string Gfx() => Quality.High ? "גרפיקה: גבוהה" : "גרפיקה: רגילה";
+        static string Mus() => Save.Data.musicOn ? "מוזיקה: פועלת" : "מוזיקה: כבויה";
+        static string Sfx() => Save.Data.sfxOn ? "צלילים: פועלים" : "צלילים: כבויים";
 
         void Update() { if (Pad.OptionsDown && layer.enabled) Back(); }
 

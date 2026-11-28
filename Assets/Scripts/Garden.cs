@@ -6,8 +6,8 @@ namespace Alufei
     /// Walking track: a cozy garden, a round little character seen from behind, big stars to collect.
     public class Garden : World
     {
-        public const string TurnCorner = "בפינה, סובבו עם האגודל הימני";
-        public const string ToChest = "עכשיו לכו אל התיבה!";
+        public const string TurnCorner = "יש פה פינה. סובבו את המבט עם האגודל הימני";
+        public const string ToChest = "עכשיו לכו אל האוצר!";
 
         Transform pip;
         Vector3 pos;
@@ -28,16 +28,26 @@ namespace Alufei
         int Stage => def.index;
 
         static readonly Color Grass = Ui.Hex("#8FD16E"), Grass2 = Ui.Hex("#A5DC7E"), PathC = Ui.Hex("#F3D9A8");
-        static readonly Color[] FlowerC = { Ui.Hex("#FF7EB6"), Ui.Hex("#FFD166"), Ui.Hex("#9B8CFF"), Ui.Hex("#FF8C6B"), Ui.Hex("#7FD3FF") };
+        static readonly Color[] FlowerC = { Ui.Hex("#FFD166"), Ui.Hex("#FFF2A8"), Ui.Hex("#FF9F6B"), Ui.Hex("#FFB547"), Ui.Hex("#FFFFFF") };
+
+        readonly List<Vector3> starSpots = new List<Vector3>(), butterflySpots = new List<Vector3>();
+        readonly List<(string model, Vector3 at, float yaw)> swaySpots = new List<(string, Vector3, float)>();
+        bool hasChest;
+        Vector3 chestSpot;
 
         public override void Build()
         {
+            if (data == null) Layout(); else Load(data);
+            Dynamic();
+        }
+
+        /// The static part of the stage: the composer builds it into the scene, then lighting is baked on it.
+        public void Layout()
+        {
             var sun = Toy.Environment(Ui.Hex("#9ED8FF"), Ui.Hex("#D9F0FF"), Ui.Hex("#7FBF5A"), Ui.Hex("#DDF1FF"), 35, 110, new Vector3(50, -35, 0));
             sun.transform.SetParent(transform, false);
-            Ground.Disc(transform, new Vector3(0, -.05f, 30), 160, Ground.Make(Ui.Hex("#7CC85A"), Ui.Hex("#A6DB78"), 26));
+            Ground.Disc(transform, new Vector3(0, -.05f, 30), 170, Ground.Make(Ui.Hex("#86BE4E"), Ui.Hex("#BFD86A"), 26, .04f));
             var rnd = new System.Random(10 + Stage);
-            for (int i = 0; i < 40; i++)
-                Toy.Ball(transform, Grass2, new Vector3((float)rnd.NextDouble() * 120 - 60, -.08f, (float)rnd.NextDouble() * 120 - 30), new Vector3(6, .2f, 4), .05f).GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             for (int i = 0; i < 8; i++) Toy.Cloud(transform, new Vector3(-60 + i * 17, 30 + (i % 3) * 4, 80 + (i % 2) * 20), 4 + (i % 3));
 
             switch (Stage)
@@ -53,6 +63,49 @@ namespace Alufei
             }
             Decorate(rnd);
             Life(rnd);
+        }
+
+        public void Export(StageData d)
+        {
+            d.track = 0; d.index = Stage; d.start = pos; d.bound = bound;
+            d.path.AddRange(pathPts); d.route.AddRange(route); d.corners.AddRange(corners);
+            d.stars.AddRange(starSpots); d.butterflies.AddRange(butterflySpots);
+            foreach (var (m, at, y) in swaySpots) { d.swayModels.Add(m); d.sway.Add(new Vector4(at.x, at.y, at.z, y)); }
+            foreach (var (c, r) in circles) d.circles.Add(new Vector4(c.x, c.y, c.z, r));
+            d.boxes.AddRange(boxes);
+            d.hasChest = hasChest; d.chest = chestSpot;
+            if (mEast != null) for (int x = 0; x < MN; x++) for (int y = 0; y < MN; y++) { d.mazeEast.Add(mEast[x, y]); d.mazeNorth.Add(mNorth[x, y]); }
+        }
+
+        void Load(StageData d)
+        {
+            pos = d.start; bound = d.bound;
+            pathPts.AddRange(d.path); route.AddRange(d.route); corners.AddRange(d.corners);
+            starSpots.AddRange(d.stars); butterflySpots.AddRange(d.butterflies);
+            for (int i = 0; i < d.sway.Count; i++) swaySpots.Add((d.swayModels[i], d.sway[i], d.sway[i].w));
+            foreach (var c in d.circles) circles.Add((c, c.w));
+            boxes.AddRange(d.boxes);
+            hasChest = d.hasChest; chestSpot = d.chest;
+            if (d.mazeEast.Count == MN * MN)
+            {
+                mEast = new bool[MN, MN]; mNorth = new bool[MN, MN];
+                int k = 0;
+                for (int x = 0; x < MN; x++) for (int y = 0; y < MN; y++) { mEast[x, y] = d.mazeEast[k]; mNorth[x, y] = d.mazeNorth[k]; k++; }
+            }
+        }
+
+        /// What moves: stars, the chest, butterflies, swaying grass and the character.
+        void Dynamic()
+        {
+            for (int i = 0; i < starSpots.Count; i++)
+            {
+                var st = MakeStar(starSpots[i]);
+                if (Stage == 4) st.gameObject.SetActive(i == 0);
+            }
+            if (hasChest) MakeChest(chestSpot);
+            var wings = new[] { Ui.Hex("#FF8FC7"), Ui.Hex("#FFD166"), Ui.Hex("#FFB547"), Ui.Hex("#FFF2A8"), Ui.Hex("#FF9F6B") };
+            for (int i = 0; i < butterflySpots.Count; i++) Butterfly.Make(transform, butterflySpots[i], wings[i % wings.Length]);
+            foreach (var (m, at, y) in swaySpots) Models.Fit(m, transform, at, .7f, y, false, .02f).gameObject.AddComponent<Sway>();
             MakePip();
             camYaw = facing;
             if (Stage == 4) camPitch = 10;
@@ -119,8 +172,7 @@ namespace Alufei
             for (int i = 0; i < yaws.Length; i++)
             {
                 var d = Quaternion.Euler(0, yaws[i], 0) * Vector3.forward;
-                var s = Star(d * 8 + Vector3.up * 2.1f);
-                s.gameObject.SetActive(i == 0);
+                Star(d * 8 + Vector3.up * 2.1f);
             }
             Ring(14);
             bound = 3;
@@ -266,11 +318,7 @@ namespace Alufei
             for (int i = 1; i < order.Count && starCells.Count < 12; i++) if (order[i] != far && (i % 2 == 1 || order.Count - i <= 12 - starCells.Count)) starCells.Add(order[i]);
             foreach (var c in starCells) Star(C(c.x, c.y));
             // chest at the far end
-            chest = new GameObject("chest").transform; chest.SetParent(transform, false);
-            chest.localPosition = C(far.x, far.y);
-            chestLid = new GameObject("lid").transform; chestLid.SetParent(chest, false);
-            Models.FitLength("quat/Chest", chestLid, Vector3.zero, 2.2f, 180);
-            Fx3D.Glow(chest, new Vector3(0, 1.2f, 0), 4, Ui.Gold.A(.6f));
+            hasChest = true; chestSpot = C(far.x, far.y);
             // bot route: nearest star next, then the chest
             var cur = start;
             var left = new List<Vector2Int>(starCells) { };
@@ -317,6 +365,15 @@ namespace Alufei
         }
 
         float MazeDistance(Vector3 p) => MazePath(p).Count * 100 + Flat(p - pos).sqrMagnitude * .01f;
+
+        void MakeChest(Vector3 at)
+        {
+            chest = new GameObject("chest").transform; chest.SetParent(transform, false);
+            chest.localPosition = at;
+            chestLid = new GameObject("lid").transform; chestLid.SetParent(chest, false);
+            Models.FitLength("quat/Chest", chestLid, Vector3.zero, 2.2f, 180);
+            Fx3D.Glow(chest, new Vector3(0, 1.2f, 0), 4, Ui.Gold.A(.6f));
+        }
 
         static void Open(bool[,] east, bool[,] north, Vector2Int a, Vector2Int b)
         {
@@ -387,7 +444,9 @@ namespace Alufei
             }
         }
 
-        Transform Star(Vector3 p)
+        void Star(Vector3 p) => starSpots.Add(p);
+
+        Transform MakeStar(Vector3 p)
         {
             var t = new GameObject("star").transform;
             t.SetParent(transform, false);
@@ -401,41 +460,66 @@ namespace Alufei
             return t;
         }
 
+        /// Composition, not quantity: a treeline that frames the play area, a few bush groups with flowers, a focal
+        /// point beyond the end of the path, and small details (stones, grass) along the path edges.
         void Decorate(System.Random rnd)
         {
-            var leaves = new[] { Ui.Hex("#6CC56A"), Ui.Hex("#83D26B"), Ui.Hex("#5DB85B") };
-            for (int i = 0; i < 120; i++)
+            var spots = new List<Vector3>(route); spots.AddRange(pathPts); spots.AddRange(starSpots);
+            if (spots.Count == 0) spots.Add(Vector3.zero);
+            var lo = spots[0]; var hi = spots[0];
+            foreach (var q in spots) { lo = Vector3.Min(lo, q); hi = Vector3.Max(hi, q); }
+            var center = (lo + hi) / 2; center.y = 0;
+            float radius = Mathf.Max((hi - lo).magnitude / 2, 14) + 12;
+            if (Stage == 7) radius = 30;
+            bool Clear(Vector3 p, float r)
             {
-                var p = new Vector3((float)rnd.NextDouble() * 130 - 65, 0, (float)rnd.NextDouble() * 130 - 35);
-                bool near = false;
-                foreach (var q in pathPts) if ((q - p).sqrMagnitude < 81) { near = true; break; }
-                foreach (var s in stars) if ((s.position - p).sqrMagnitude < 64) { near = true; break; }
-                foreach (var b in boxes) if (b.SqrDistance(p) < 49) near = true;
-                if (p.sqrMagnitude < 100 || near) continue;
-                if (Stage == 7 && Mathf.Abs(p.x) < 22 && p.z > -6 && p.z < 40) continue;
-                Toy.Tree(transform, p, 1.4f + (float)rnd.NextDouble(), leaves[i % 3]);
+                foreach (var q in spots) if (Flat(q - p).sqrMagnitude < r * r) return false;
+                foreach (var b in boxes) if (b.SqrDistance(p) < (r * .6f) * (r * .6f)) return false;
+                foreach (var c in circles) if (Flat(c.c - p).magnitude < c.r + 2) return false;
+                return true;
             }
-            for (int i = 0; i < 40; i++)
+            // 1. a treeline in two rows round the area, bigger towards the back
+            var decor = Toy.Decor(transform);
+            for (int row = 0; row < 2; row++)
+                for (float a = row * 5; a < 360; a += row == 0 ? 9 : 13)
+                {
+                    var dir = Quaternion.Euler(0, a, 0) * Vector3.forward;
+                    var p = center + dir * (radius + row * 9 + (float)rnd.NextDouble() * 4);
+                    if (!Clear(p, 8)) continue;
+                    float back = Mathf.Clamp01(Vector3.Dot(dir, Vector3.forward) * .5f + .5f);
+                    Toy.Tree(transform, p, 1.5f + back * .8f + row * .3f + (float)rnd.NextDouble() * .3f, Color.green);
+                }
+            // 2. bush groups with flower beds, between the treeline and the play area
+            for (int g = 0; g < 7; g++)
             {
-                // bushes with flowers in clusters
-                var p = new Vector3((float)rnd.NextDouble() * 80 - 40, 0, (float)rnd.NextDouble() * 90 - 20);
-                bool near = false;
-                foreach (var q in pathPts) if ((q - p).sqrMagnitude < 36) { near = true; break; }
-                foreach (var q in route) if ((q - p).sqrMagnitude < 36) { near = true; break; }
-                foreach (var st in stars) if ((st.position - p).sqrMagnitude < 36) { near = true; break; }
-                foreach (var b in boxes) if (b.SqrDistance(p) < 9) near = true;
-                if (Stage == 7 && Mathf.Abs(p.x) < 21 && p.z > -4 && p.z < 37) near = true;
-                if ((Stage == 1 || Stage == 4) && p.magnitude < 19) near = true;
-                if (!near && p.sqrMagnitude > 25) Toy.Bush(transform, p, 1.2f + (float)rnd.NextDouble() * .6f, Color.green, FlowerC[i % FlowerC.Length]);
+                var dir = Quaternion.Euler(0, g * 51 + 20, 0) * Vector3.forward;
+                var c = center + dir * (radius - 5);
+                for (int k = 0; k < 3; k++)
+                {
+                    var p = c + Quaternion.Euler(0, k * 120 + g * 30, 0) * Vector3.forward * 1.7f;
+                    if (Clear(p, 5)) Toy.Bush(transform, p, 1.1f + k * .25f, Color.green, FlowerC[(g + k) % FlowerC.Length]);
+                }
             }
-            for (int i = 0; i < 170; i++)
+            // 3. a focal point beyond the end of the path or route
+            var end = pathPts.Count > 1 ? pathPts[pathPts.Count - 1] : route.Count > 0 ? route[route.Count - 1] : center;
+            var before = pathPts.Count > 1 ? pathPts[pathPts.Count - 2] : center;
+            var away = Flat(end - before).sqrMagnitude > .01f ? Flat(end - before).normalized : Vector3.forward;
+            if (Stage != 0 && Stage != 7)
             {
-                var p = new Vector3((float)rnd.NextDouble() * 70 - 35, 0, (float)rnd.NextDouble() * 80 - 15);
-                bool near = false;
-                foreach (var q in pathPts) if ((q - p).sqrMagnitude < 16) { near = true; break; }
-                foreach (var b in boxes) if (b.SqrDistance(p) < 2) near = true;
-                foreach (var c in circles) if ((c.c - p).sqrMagnitude < 4) near = true;
-                if (!near && p.sqrMagnitude > 4) Toy.Flower(transform, p, FlowerC[i % FlowerC.Length]);
+                var hp = end + away * 14;
+                if (Stage == 1 || Stage == 4) hp = center + Vector3.forward * (radius + 4);
+                Models.Fit(Stage % 2 == 0 ? "city/building-type-c" : "city/building-type-g", decor, hp, 8, Mathf.Atan2(-away.x, -away.z) * Mathf.Rad2Deg);
+                Models.FitLength("town/fountain-round", decor, hp - away * 6 + Vector3.Cross(Vector3.up, away) * 5, 4.5f, 0);
+            }
+            if (Stage == 7) { Models.Fit("quat/Tree_Fruit", decor, center + Vector3.forward * 22, 9); }
+            // 4. path edges: stones and soft grass between the flowers
+            for (int i = 3; i < pathPts.Count; i += 4)
+            {
+                var a = pathPts[i];
+                var d = (pathPts[Mathf.Min(pathPts.Count - 1, i + 1)] - pathPts[i - 1]).normalized;
+                var side = new Vector3(d.z, 0, -d.x) * (i % 8 == 3 ? 1 : -1);
+                var p = a + side * 3.4f;
+                if (Clear(p, 1.5f) || Stage == 0) Models.FitLength(i % 2 == 0 ? "quat/Rock_1" : "quat/Rock_2", decor, p, .55f, i * 47, true, .015f);
             }
         }
 
@@ -458,7 +542,7 @@ namespace Alufei
             {
                 foreach (var q in pathPts) if ((q - p).sqrMagnitude < (r + 3) * (r + 3)) return false;
                 foreach (var q in route) if ((q - p).sqrMagnitude < (r + 3) * (r + 3)) return false;
-                foreach (var st in stars) if ((st.position - p).sqrMagnitude < (r + 3) * (r + 3)) return false;
+                foreach (var st in starSpots) if ((st - p).sqrMagnitude < (r + 3) * (r + 3)) return false;
                 foreach (var b in boxes) if (b.SqrDistance(p) < (r + 1) * (r + 1)) return false;
                 foreach (var c in circles) if ((c.c - p).sqrMagnitude < (c.r + r + 1) * (c.r + r + 1)) return false;
                 if (Stage == 7 && Mathf.Abs(p.x) < 21 && p.z > -4 && p.z < 37) return false;
@@ -499,19 +583,18 @@ namespace Alufei
             for (int i = 0; i < 9; i++)
             {
                 var p = Spot(1, 6, 22);
-                if (p.x < 900) Butterfly.Make(transform, p + Vector3.up * .6f, wings[i % wings.Length]);
+                if (p.x < 900) butterflySpots.Add(p + Vector3.up * .6f);
             }
             // tufts of grass that sway, mushrooms, rocks
-            for (int i = 0; i < 46; i++)
+            for (int i = 0; i < 26; i++)
             {
-                var p = Spot(.3f, 4, 30);
+                var p = Spot(.3f, 4, 22);
                 if (p.x > 900) continue;
-                var g = Models.Fit(Models.Pick(new[] { "quat/Grass_1", "quat/Grass_2", "quat/Grass_3" }, p), transform, p, .7f, i * 33, false, .02f);
-                g.gameObject.AddComponent<Sway>();
+                swaySpots.Add((Models.Pick(new[] { "quat/Grass_1", "quat/Grass_2", "quat/Grass_3" }, p), p, i * 33));
             }
-            for (int i = 0; i < 18; i++)
+            for (int i = 0; i < 8; i++)
             {
-                var p = Spot(.5f, 5, 32);
+                var p = Spot(.5f, 8, 26);
                 if (p.x > 900) continue;
                 Models.Fit(i % 3 == 0 ? "plat/mushrooms" : i % 3 == 1 ? "plat/rocks" : "quat/Plant_Small", Toy.Decor(transform), p, i % 3 == 1 ? .5f : .7f, i * 71, true, .015f);
             }
@@ -558,10 +641,9 @@ namespace Alufei
 
             Animate(dt);
             Stars(dt);
-            Guide(stick, dt);
+            ShowGuide(stick, dt);
             Failsafe(dt);
-            head = pos + Vector3.up * 2.75f;
-            headDir = Stage == 4 ? Vector2.zero : stick;
+            head = null;
 
             // what to ask for now
             if (Stage == 5 || Stage == 6)
@@ -574,8 +656,7 @@ namespace Alufei
         }
 
         // ---------------------------------------------------------------- making the goal obvious
-        readonly List<Transform> trail = new List<Transform>();
-        Transform beacon;
+        Guide guide;
         Transform nextStar;
         float wrongFor, hintUntil, sayAt = -10;
 
@@ -594,9 +675,9 @@ namespace Alufei
 
         /// A glowing dotted trail on the ground to the next star, a beam of light above it, and the hint when the
         /// stick is pushed the wrong way for three seconds.
-        void Guide(Vector2 stick, float dt)
+        void ShowGuide(Vector2 stick, float dt)
         {
-            if (Stage == 4) { foreach (var d in trail) d.gameObject.SetActive(false); if (beacon) beacon.gameObject.SetActive(false); return; }
+            if (Stage == 4) { if (guide != null) guide.Show(null, null, pos); return; }
             var next = PickNext();
             Vector3? goal = next != null ? next.position : (Stage == 7 && done >= def.goal && chest != null ? chest.position : (Vector3?)null);
             if (next != nextStar)
@@ -605,38 +686,15 @@ namespace Alufei
                 nextStar = next;
                 if (nextStar != null) SetBob(nextStar, true);
             }
-            if (beacon == null)
-            {
-                beacon = Toy.Beam(transform, 1.8f, 18, Ui.Hex("#FFD23F").A(.8f));
-                for (int i = 0; i < 16; i++) trail.Add(Toy.FlatGlow(transform, Vector3.zero, .55f, Ui.Hex("#FFB21E").A(.92f)));
-            }
-            beacon.gameObject.SetActive(goal.HasValue);
+            guide ??= Guide.Make(transform);
             var path = new List<Vector3>();
             if (goal.HasValue)
             {
-                beacon.position = new Vector3(goal.Value.x, 0, goal.Value.z);
-                path.Add(pos);
+                path.Add(Flat(pos));
                 if (Stage == 7) path.AddRange(MazePath(goal.Value));
-                path.Add(new Vector3(goal.Value.x, 0, goal.Value.z));
+                path.Add(Flat(goal.Value));
             }
-            // dots every 1.2 m along the path, with a soft wave running towards the star
-            float along = 1.4f, wave = Time.time * 3;
-            int k = 0;
-            for (int seg = 0; seg + 1 < path.Count && k < trail.Count; seg++)
-            {
-                var a = Flat(path[seg]); var b = Flat(path[seg + 1]);
-                float len = (b - a).magnitude;
-                for (; along < len && k < trail.Count; along += 1.2f, k++)
-                {
-                    var t = trail[k];
-                    t.gameObject.SetActive(true);
-                    t.position = a + (b - a) * (along / len) + Vector3.up * .05f;
-                    float pulse = .55f + .45f * Mathf.Sin(wave - k * .8f);
-                    t.localScale = Vector3.one * (.6f + .35f * pulse);
-                }
-                along -= len;
-            }
-            for (; k < trail.Count; k++) trail[k].gameObject.SetActive(false);
+            guide.Show(path, goal, pos + Vector3.up * 3.0f, 1.2f, .7f);
 
             // the stick pushed the wrong way for 3 seconds: show the right way bigger and say it
             hintDir = Vector2.zero;
@@ -678,7 +736,7 @@ namespace Alufei
             {
                 var f = Quaternion.Euler(0, Stage == 4 ? camYaw : facing, 0) * Vector3.forward;
                 var at = Stage == 4 ? pos + f * 8 + Vector3.up * 2.1f : FreeNear(pos + f * 3);
-                Star(at).gameObject.SetActive(true);
+                MakeStar(at).gameObject.SetActive(true);
             }
             // nothing collected for 15 seconds: the nearest star floats gently to the middle of the view
             if (SinceHit > 15)

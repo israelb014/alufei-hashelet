@@ -11,7 +11,7 @@ namespace Alufei
     /// "Normal" by itself for the rest of the session.
     public static class Quality
     {
-        public static bool High => Save.Data.graphicsHigh && !autoLowered;
+        public static bool High => (Save.Data == null || Save.Data.graphicsHigh) && !autoLowered;
         public static bool AutoLowered => autoLowered;
         public static float Fps { get; private set; } = 60;
         static bool autoLowered, applied, appliedHigh;

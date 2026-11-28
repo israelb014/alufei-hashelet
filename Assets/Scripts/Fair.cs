@@ -11,7 +11,7 @@ namespace Alufei
         readonly List<Balloon> balloons = new List<Balloon>();
         float yaw, pitch = 12;
         Vector3 pos;
-        float lookOn, prevR2;
+        float lookOn, prevR2, lastStick = -10, stageTime;
         int visible;
         float yawRange = 32, pitchMin = 8, pitchMax = 24, dist = 10, radius = .95f, driftAmt = .3f, magnet;
         bool autoPop;
@@ -21,12 +21,21 @@ namespace Alufei
         float bound = 14;
         int Stage => def.index;
 
-        static readonly Color[] colors = { Ui.Hex("#FF5D73"), Ui.Hex("#FFC93C"), Ui.Hex("#4FA8FF"), Ui.Hex("#5CD67A"), Ui.Hex("#B77CFF"), Ui.Hex("#FF8F4A"), Ui.Hex("#FF7EC8") };
+        // candy pastels
+        static readonly Color[] colors = { Ui.Hex("#FF8FB8"), Ui.Hex("#FFD27A"), Ui.Hex("#8FCBFF"), Ui.Hex("#9BE3AE"), Ui.Hex("#C9A8FF"), Ui.Hex("#FFB094"), Ui.Hex("#FFE57F") };
 
         public override void Build()
         {
-            var sun = Toy.Environment(Ui.Hex("#86CCFF"), Ui.Hex("#FFF0D8"), Ui.Hex("#E8CFA0"), Ui.Hex("#FBEFD9"), 40, 140, new Vector3(42, 30, 0));
-            sun.transform.SetParent(transform, false);
+            Setup();
+            if (data == null) Layout(); else Load(data);
+            Dynamic();
+        }
+
+        bool setUp;
+        void Setup()
+        {
+            if (setUp) return;
+            setUp = true;
             crosshair = true;
             float[] mag = { 22, 16, 25, 11, 9, 9, 5, 0 };
             magnet = mag[Stage];
@@ -42,19 +51,19 @@ namespace Alufei
                 case 6: visible = 4; radius = .8f; break;
                 default: visible = 5; radius = .75f; yawRange = 180; pitchMin = 4; pitchMax = 36; break;
             }
+        }
+
+        /// The static part: ground, stalls, rides, bunting. The composer builds it into the scene.
+        public void Layout()
+        {
+            Setup();
+            var sun = Toy.Environment(Ui.Hex("#86CCFF"), Ui.Hex("#FFF0D8"), Ui.Hex("#E8CFA0"), Ui.Hex("#FBEFD9"), 40, 140, new Vector3(42, 30, 0));
+            sun.transform.SetParent(transform, false);
             Scenery();
             if (Stage == 5)
             {
                 stands.Add(new Vector3(-7, 0, 9)); stands.Add(new Vector3(0, 0, 15)); stands.Add(new Vector3(7, 0, 9));
-                foreach (var s in stands)
-                {
-                    Stall(s + new Vector3(0, 0, 10f), 0, colors[stands.IndexOf(s)]);
-                    var g = new GameObject("standRing").transform; g.SetParent(transform, false); g.position = s + Vector3.up * .05f;
-                    Toy.Part(g, Toy.Prim(PrimitiveType.Cylinder), Ui.Hex("#FFE27A"), Vector3.zero, new Vector3(4.4f, .02f, 4.4f), default, .3f, .9f, false);
-                    Fx3D.Glow(g, Vector3.up * 1.5f, 5, Ui.Gold.A(.6f));
-                    standGlow.Add(g);
-                }
-                Stands();
+                foreach (var s in stands) Stall(s + new Vector3(0, 0, 10f), 0, colors[stands.IndexOf(s)]);
             }
             if (Stage == 6)
             {
@@ -62,6 +71,30 @@ namespace Alufei
                 for (int z = 0; z <= 80; z += 2) walk.Add(new Vector3(0, 0, z));
                 Toy.Mesh(transform, Toy.Ribbon(walk, 6, .03f), Toy.Mat(Ui.Hex("#F9E7C4"), .05f));
             }
+        }
+
+        public void Export(StageData d)
+        {
+            d.track = 2; d.index = Stage;
+            d.stands.AddRange(stands); d.stalls.AddRange(stallSpots);
+        }
+
+        void Load(StageData d)
+        {
+            stands.AddRange(d.stands); stallSpots.AddRange(d.stalls);
+        }
+
+        void Dynamic()
+        {
+            // the glowing rings that show which stand to walk to
+            foreach (var st in stands)
+            {
+                var g = new GameObject("standRing").transform; g.SetParent(transform, false); g.position = st + Vector3.up * .05f;
+                Toy.Part(g, Toy.Prim(PrimitiveType.Cylinder), Ui.Hex("#FFE27A"), Vector3.zero, new Vector3(4.4f, .02f, 4.4f), default, .3f, .9f, false);
+                Fx3D.Glow(g, Vector3.up * 1.5f, 5, Ui.Gold.A(.6f));
+                standGlow.Add(g);
+            }
+            if (stands.Count > 0) Stands();
             for (int i = 0; i < visible; i++) Spawn();
             Aim();
             need = Stage <= 1 ? new Need(Part.RS, Hint.RightAim, Stages.Aim)
@@ -73,7 +106,7 @@ namespace Alufei
 
         void Scenery()
         {
-            Ground.Disc(transform, new Vector3(0, -.05f, 0), 170, Ground.Make(Ui.Hex("#E2BE84"), Ui.Hex("#EED3A2"), 34, .25f));
+            Ground.Disc(transform, new Vector3(0, -.05f, 0), 170, Ground.Make(Ui.Hex("#E9B49C"), Ui.Hex("#F2CBB3"), 34, .02f));
             var rnd = new System.Random(30 + Stage);
             for (int i = 0; i < 30; i++)
                 Toy.Ball(transform, Ui.Hex("#9ED98A"), new Vector3((float)rnd.NextDouble() * 140 - 70, -.1f, (float)rnd.NextDouble() * 140 - 70), new Vector3(7, .25f, 5), .05f)
@@ -110,7 +143,7 @@ namespace Alufei
                     Fx3D.Glow(transform, lp + Vector3.up * 2.9f, 2.2f, Ui.Hex("#FFD27A").A(.7f));
                 }
             }
-            Models.FitLength("fair/park-entrance", Toy.Decor(transform), new Vector3(0, 0, -12), 12, 0);
+            Models.FitLength("fair/park-entrance", Toy.Decor(transform), new Vector3(0, 0, -22), 12, 0);
             for (int i = 0; i < 36; i++)
             {
                 float a = (float)rnd.NextDouble() * Mathf.PI * 2, r = 34 + (float)rnd.NextDouble() * 30;
@@ -256,11 +289,29 @@ namespace Alufei
             else if (standSpawned && balloons.Count < 4 - standPopped) SpawnInView();
         }
 
-        /// A balloon right in front of the camera, for the failsafe.
+        /// A balloon in view for the failsafe: well away from the crosshair, so the child still aims at it.
         void SpawnInView()
         {
-            var at = pos + Vector3.up * 1.5f + Quaternion.Euler(-Random.Range(8f, 20f), yaw + Random.Range(-22f, 22f), 0) * Vector3.forward * 8;
+            float side = Random.value < .5f ? -1 : 1;
+            var at = pos + Vector3.up * 1.5f + Quaternion.Euler(-Random.Range(10f, 22f), yaw + side * Random.Range(26f, 34f), 0) * Vector3.forward * 8;
             Spawn(at);
+        }
+
+        /// No balloon may appear on or near the crosshair: it is turned aside round the eye until it is clear.
+        float Clear => Mathf.Max(24, magnet + 14);
+        void AwayFromCrosshair(Balloon b)
+        {
+            var eye = pos + Vector3.up * 1.5f;
+            var fwd = Quaternion.Euler(-pitch, yaw, 0) * Vector3.forward;
+            for (int i = 0; i < 8; i++)
+            {
+                var d = b.basePos - eye;
+                float ang = Vector3.Angle(fwd, d);
+                if (ang >= Clear) return;
+                float sign = Vector3.Cross(fwd, d).y >= 0 ? 1 : -1;
+                b.basePos = eye + Quaternion.Euler(0, sign * (Clear - ang + 4), 0) * d;
+                Keep(b);
+            }
         }
 
         void Spawn() => Spawn(null);
@@ -304,6 +355,7 @@ namespace Alufei
             var drift = Stage == 6 ? new Vector3(Random.value < .5f ? -1.2f : 1.2f, 0, 0) : Stage == 7 ? Vector3.Scale(Random.insideUnitSphere, new Vector3(.8f, .25f, .8f)) : Vector3.zero;
             var nb = new Balloon { t = t, basePos = at, drift = drift, r = radius, phase = Random.value * 6 };
             Keep(nb);
+            AwayFromCrosshair(nb);
             t.position = nb.basePos;
             balloons.Add(nb);
             Ui.Tween(.5f, k => { if (t != null) t.localScale = Vector3.one * Ui.Back(k); }, null, false);
@@ -363,7 +415,7 @@ namespace Alufei
             if (SinceHit > 15 && balloons.Count > 0)
             {
                 var nb = Nearest(out _);
-                var goal = cam.transform.position + Quaternion.Euler(-12, yaw, 0) * Vector3.forward * 7.5f;
+                var goal = cam.transform.position + Quaternion.Euler(-pitch + 9, yaw + 11, 0) * Vector3.forward * 7.5f;
                 nb.basePos = Vector3.MoveTowards(nb.basePos, goal, 1.3f * dt);
                 nb.drift = Vector3.zero;
             }
@@ -380,7 +432,10 @@ namespace Alufei
             Aim();
             // the magnet pulls the crosshair onto a nearby balloon
             var tb = Nearest(out float ang);
-            if (tb != null && magnet > 0 && ang < magnet)
+            bool stickMoving = p.rs.magnitude > .15f;
+            if (stickMoving) lastStick = Time.time;
+            stageTime += dt;
+            if (tb != null && magnet > 0 && ang < magnet && stickMoving)
             {
                 var to = tb.t.position - cam.transform.position;
                 float wantYaw = Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg;
@@ -394,12 +449,15 @@ namespace Alufei
             target = tb != null ? tb.t.position : Stage == 5 ? stands[stand] + Vector3.up : (Vector3?)null;
             if (Stage == 5 && !atStand && balloons.Count == 0) target = stands[stand] + Vector3.up;
 
+            bool grace = stageTime < 2;   // nothing can pop in the first two seconds
             if (autoPop)
             {
-                lookOn = onTarget ? lookOn + dt : 0;
+                // pops only when the child's own stick brought the crosshair onto the balloon
+                bool aimedByChild = Time.time - lastStick < .5f;
+                lookOn = onTarget && aimedByChild && !grace ? lookOn + dt : 0;
                 if (lookOn > .15f && tb != null) { lookOn = 0; Pop(tb); }
             }
-            else if (p.r2 >= Pad.TriggerOn && prevR2 < Pad.TriggerOn)
+            else if (p.r2 >= Pad.TriggerOn && prevR2 < Pad.TriggerOn && !grace)
             {
                 if (onTarget && tb != null) Pop(tb);
                 else { Fx3D.Burst(cam.transform.position + cam.transform.forward * 5, Color.white, 12, 1.5f, .12f); Sound.Play("puff", .6f); }
@@ -481,28 +539,13 @@ namespace Alufei
             float wantYaw = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg;
             float wantPitch = Mathf.Atan2(d.y, new Vector2(d.x, d.z).magnitude) * Mathf.Rad2Deg;
             p.rs = new Vector2(Mathf.Clamp(Mathf.DeltaAngle(yaw, wantYaw) / 12, -1, 1), Mathf.Clamp((wantPitch - pitch) / 12, -1, 1));
+            // a child's thumb is never perfectly still: keep a gentle push towards the balloon while aiming
+            if (p.rs.magnitude < .25f && ang > .3f) p.rs = p.rs.sqrMagnitude > 1e-6f ? p.rs.normalized * .25f : p.rs;
             if (onTarget && !autoPop) { p.r2 = shotLast ? 0 : 1; shotLast = !shotLast; }
             else shotLast = false;
             return p;
         }
     }
 
-    public class CarouselTurn : MonoBehaviour
-    {
-        public Transform[] ponies;
-        void Update()
-        {
-            transform.Rotate(0, 18 * Time.deltaTime, 0);
-            for (int i = 0; i < ponies.Length; i++)
-            {
-                var p = ponies[i].localPosition;
-                ponies[i].localPosition = new Vector3(p.x, 1.8f + Mathf.Sin(Time.time * 2 + i * 1.1f) * .35f, p.z);
-            }
-        }
-    }
 
-    public class WheelTurn : MonoBehaviour
-    {
-        void Update() => transform.Rotate(0, 0, 8 * Time.deltaTime, Space.Self);
-    }
 }

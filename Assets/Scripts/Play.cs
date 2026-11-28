@@ -11,6 +11,9 @@ namespace Alufei
     {
         public StageDef def;
         public Camera cam;
+        /// The markers of the hand-composed stage scene; null while the composer is building that scene.
+        public StageData data;
+        public bool Prebuilt => data != null;
         public Need need;
         public int done;
         public bool complete;
@@ -81,15 +84,6 @@ namespace Alufei
             panel.rectTransform.offsetMin = panel.rectTransform.offsetMax = Vector2.zero;
             Ui.Img(panel.transform, "bg_glow", Color.white.A(.8f), new Vector2(0, -80), new Vector2(1200, 900));
 
-            worldGo = new GameObject("World " + def.track + "-" + def.index);
-            world = def.track == 0 ? worldGo.AddComponent<Garden>() : def.track == 1 ? (World)worldGo.AddComponent<Road>() : worldGo.AddComponent<Fair>();
-            world.def = def;
-            world.cam = Toy.WorldCamera(null);
-            world.cam.transform.SetParent(worldGo.transform, false);
-            world.Build();
-            Toy.Probe(worldGo.transform, world.cam.transform.position + Vector3.up * 2);
-            var decor = worldGo.transform.Find("decor");
-            if (decor != null) StaticBatchingUtility.Combine(decor.gameObject);
 
             pad = MirrorPad.Make(r, Vector2.zero, .5f);
             pad.accent = Stages.TrackColors[def.track];
@@ -116,9 +110,46 @@ namespace Alufei
             instr = Ui.Text(hud, "", 74, Ui.Cream, Vector2.zero, new Vector2(800, 200));
             layer.back = Pause;
             big = padSize = def.PadSize == 0 ? 1 : 0;
-            Layout(true);
+            StartCoroutine(LoadWorld());
             Sound.Music(new[] { "m_garden", "m_road", "m_fair" }[def.track]);
             shown = new Need(Part.None, Hint.None, "");
+        }
+
+        UnityEngine.SceneManagement.Scene stageScene;
+
+        /// Loads the stage's hand-composed scene (baked lighting, light probes), then the moving parts of the world.
+        System.Collections.IEnumerator LoadWorld()
+        {
+            string name = "W" + def.track + def.index;
+            StageData data = null;
+            if (Application.CanStreamedLevelBeLoaded(name))
+            {
+                var op = UnityEngine.SceneManagement.SceneManager.LoadSceneAsync(name, UnityEngine.SceneManagement.LoadSceneMode.Additive);
+                while (!op.isDone) yield return null;
+                stageScene = UnityEngine.SceneManagement.SceneManager.GetSceneAt(UnityEngine.SceneManagement.SceneManager.sceneCount - 1);
+                UnityEngine.SceneManagement.SceneManager.SetActiveScene(stageScene);
+                LightProbes.Tetrahedralize();
+                foreach (var go in stageScene.GetRootGameObjects()) if (go.TryGetComponent<StageData>(out var d)) data = d;
+            }
+            worldGo = new GameObject("World " + def.track + "-" + def.index);
+            if (stageScene.IsValid()) UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(worldGo, stageScene);
+            var w = def.track == 0 ? worldGo.AddComponent<Garden>() : def.track == 1 ? (World)worldGo.AddComponent<Road>() : worldGo.AddComponent<Fair>();
+            w.def = def;
+            w.data = data;
+            w.cam = Toy.WorldCamera(null);
+            w.cam.transform.SetParent(worldGo.transform, false);
+            w.Build();
+            if (data != null) for (int i = 0; i < data.glows.Count; i++) Fx3D.Glow(worldGo.transform, data.glows[i], data.glows[i].w, data.glowColors[i]);
+            if (data == null)
+            {
+                // no composed scene (should not happen in a release build): light and batch the generated world
+                Toy.Probe(worldGo.transform, w.cam.transform.position + Vector3.up * 2);
+                var decor = worldGo.transform.Find("decor");
+                if (decor != null) StaticBatchingUtility.Combine(decor.gameObject);
+            }
+            Quality.Apply();
+            world = w;
+            Layout(true);
         }
 
         public void Pause()
@@ -357,6 +388,12 @@ namespace Alufei
         {
             Sound.StopEngine();
             if (worldGo != null) Destroy(worldGo);
+            if (stageScene.IsValid() && stageScene.isLoaded)
+            {
+                var main = UnityEngine.SceneManagement.SceneManager.GetSceneAt(0);
+                UnityEngine.SceneManagement.SceneManager.SetActiveScene(main);
+                UnityEngine.SceneManagement.SceneManager.UnloadSceneAsync(stageScene);
+            }
             Pad.Virtual = null;
         }
     }

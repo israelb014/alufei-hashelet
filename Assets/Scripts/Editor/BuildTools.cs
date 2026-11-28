@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using System.IO;
 using UnityEditor;
@@ -39,6 +40,7 @@ namespace Alufei.EditorTools
             if (!assetPath.StartsWith("Assets/Resources/Models/")) return;
             var m = (ModelImporter)assetImporter;
             m.isReadable = true;
+            m.generateSecondaryUV = true;   // lightmap coordinates for the baked scenes
             m.importCameras = false; m.importLights = false; m.importVisibility = false;
             m.meshCompression = ModelImporterMeshCompression.Medium;
             bool animated = assetPath.Contains("/quat/Character") || assetPath.Contains("/mini/character");
@@ -96,8 +98,8 @@ namespace Alufei.EditorTools
 
     public static class BuildTools
     {
-        public const string Version = "1.1.1";
-        public const int VersionCode = 3;
+        public const string Version = "1.2.0";
+        public const int VersionCode = 4;
         const string Scene = "Assets/Scenes/Main.unity", Settings = "Assets/Settings", Mats = "Assets/Resources/Materials";
         public const string Keystore = "/home/ib/.android/alufei-hashelet.keystore";
 
@@ -284,6 +286,9 @@ namespace Alufei.EditorTools
             Debug.Log("SETUP OK");
         }
 
+        public static void ComposeWorlds() => WorldComposer.ComposeWorlds();
+        public static void ComposeOne() => WorldComposer.ComposeOne();
+
         /// Prints the size, renderers and animation clips of a few models (a debugging aid).
         public static void ProbeModels()
         {
@@ -305,7 +310,11 @@ namespace Alufei.EditorTools
         static bool Build(string path, BuildTarget target)
         {
             PlayerSettings.bundleVersion = Version;
-            var r = BuildPipeline.BuildPlayer(new BuildPlayerOptions { scenes = new[] { Scene }, locationPathName = path, target = target, options = BuildOptions.None });
+            // the main scene plus every composed stage scene
+            var scenes = new List<string> { Scene };
+            foreach (var sc in EditorBuildSettings.scenes) if (sc.enabled && sc.path != Scene && File.Exists(sc.path)) scenes.Add(sc.path);
+            var r = BuildPipeline.BuildPlayer(new BuildPlayerOptions { scenes = scenes.ToArray(), locationPathName = path, target = target, options = BuildOptions.None });
+            Debug.Log("BUILD scenes=" + scenes.Count);
             Debug.Log("BUILD " + r.summary.result + " size=" + r.summary.totalSize + " errors=" + r.summary.totalErrors);
             if (r.summary.result != BuildResult.Succeeded) { EditorApplication.Exit(1); return false; }
             return true;

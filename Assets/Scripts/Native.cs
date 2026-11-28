@@ -35,6 +35,15 @@ namespace Alufei
 
         public static string LastSpoken = "";
 
+        public static bool Synth(string text, string path)
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            return Call<bool>("synth", text, path);
+#else
+            return false;
+#endif
+        }
+
         public static void StopSpeaking()
         {
 #if UNITY_ANDROID && !UNITY_EDITOR

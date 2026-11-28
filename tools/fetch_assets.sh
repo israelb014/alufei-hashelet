@@ -45,3 +45,48 @@ for m in Star Coin Heart; do cp "$Q/Powerups and Pickups/FBX/$m.fbx" $M/quat/; d
 for m in Chest Fence_1 Fence_Middle Bridge_Small Goal_Flag Plant_Large Plant_Small; do cp "$Q/Level and Mechanics/FBX/$m.fbx" $M/quat/; done
 cp _downloads/pad/pad3d.fbx $M/pad3d.fbx 2>/dev/null || true
 du -sh $M Assets/Resources/Sky
+
+# ---------------------------------------------------------------- sounds (Kenney CC0) and music (OpenGameArt CC0)
+for k in interface-sounds digital-audio impact-sounds music-jingles; do
+  [ -d $D/kenney/$k ] && continue
+  J=$(mktemp)
+  id=$(curl -s -A "$UA" -c $J https://kenney.nl/assets/$k | grep -oE "data-download-id='[0-9a-f]+'" | head -1 | cut -d"'" -f2)
+  url=$(curl -s -A "$UA" -b $J -H "Referer: https://kenney.nl/assets/$k" "https://kenney.nl/download-link/$id" | python3 -c "import json,sys;print(json.load(sys.stdin)['url'])")
+  curl -s -A "$UA" -b $J -H "Referer: https://kenney.nl/assets/$k" -L -o $D/kenney/$k.zip "$url"
+  mkdir -p $D/kenney/$k && (cd $D/kenney/$k && unzip -qo ../$k.zip)
+done
+mkdir -p $D/music
+get() { [ -f $D/music/$2 ] || curl -sL -A "$UA" -o $D/music/$2 "$1"; }
+get "https://opengameart.org/sites/default/files/song17.mp3" menu.mp3
+get "https://opengameart.org/sites/default/files/the_field_of_dreams.mp3" dreams.mp3
+get "https://opengameart.org/sites/default/files/flowerbed_fields.ogg" garden.ogg
+get "https://opengameart.org/sites/default/files/apple_cider.ogg" road.ogg
+get "https://opengameart.org/sites/default/files/Children%27s%20March%20Theme.mp3" fair.mp3
+A=Assets/Resources/Audio
+find $A -maxdepth 1 \( -name "*.wav" -o -name "*.ogg" -o -name "*.mp3" \) ! -name "tone.wav" ! -name "engine.wav" -delete
+find $A -maxdepth 1 -name "*.meta" | while read m; do [ -f "${m%.meta}" ] || rm "$m"; done
+cp $D/music/menu.mp3 $A/m_menu.mp3; cp $D/music/dreams.mp3 $A/m_menu_2.mp3; cp $D/music/garden.ogg $A/m_garden.ogg
+cp $D/music/road.ogg $A/m_road.ogg; cp $D/music/fair.mp3 $A/m_fair.mp3
+snd() { # snd <name> <pack> <files...>: the files become name, name_2, name_3 ...
+  local n=$1 pack=$2 i=1; shift 2
+  for f in "$@"; do local src=$(find $D/kenney/$pack -name "$f.ogg" | head -1); local dst=$n; [ $i -gt 1 ] && dst=${n}_$i; cp "$src" $A/$dst.ogg; i=$((i+1)); done
+}
+snd click interface-sounds click_001 click_002 click_003
+snd tick interface-sounds tick_001 tick_002
+snd press interface-sounds select_004 select_006 select_008
+snd pop interface-sounds drop_001 drop_002 drop_003 drop_004
+snd collect interface-sounds confirmation_001 confirmation_002 confirmation_003
+snd sparkle interface-sounds glass_001 glass_003 glass_005
+snd success music-jingles jingles_PIZZI00 jingles_PIZZI04 jingles_PIZZI10
+snd coin interface-sounds select_001 select_002 select_003
+snd whoosh interface-sounds maximize_001 maximize_002 maximize_003
+snd star interface-sounds glass_004 glass_002 confirmation_004
+snd confetti music-jingles jingles_PIZZI05 jingles_PIZZI09
+snd boing digital-audio phaseJump1 phaseJump2 phaseJump3
+snd chest music-jingles jingles_PIZZI08
+snd bump impact-sounds impactSoft_medium_000 impactSoft_medium_001 impactSoft_medium_002
+snd ding interface-sounds bong_001
+snd puff impact-sounds impactSoft_heavy_000 impactSoft_heavy_001
+snd connect interface-sounds confirmation_004
+snd sticker music-jingles jingles_PIZZI12 jingles_PIZZI14
+ls $A | grep -v meta | wc -l
