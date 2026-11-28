@@ -99,6 +99,16 @@ namespace Alufei
             }
         }
 
+        /// True when the app was started with this extra (adb shell am start ... --ez selftest true).
+        public static bool IntentFlag(string key)
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            return Call<bool>("intentFlag", key);
+#else
+            return false;
+#endif
+        }
+
         public static string RawDeviceName
         {
             get

@@ -1,21 +1,25 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.UI;
 
 namespace Alufei
 {
-    /// The mirror gamepad: a DualSense seen from the child's own eyes, held by two cartoon hands, that copies the real
-    /// controller every frame. Parts the current step needs glow in the track colour with a pulsing halo and a moving
-    /// thumb or finger showing the motion; everything else is dimmed. Triggers get a side-view inset with no text.
+    /// The mirror gamepad: a glossy 3D DualSense-style controller held by cartoon hands, seen from the child's own
+    /// eyes, rendered by its own camera with studio lights into the interface. It copies the real controller every
+    /// frame: sticks tilt, buttons sink, triggers swing down. Parts the step needs glow in the track colour with a
+    /// pulsing halo and a thumb or finger showing the motion; everything else is dimmed. When a trigger is needed the
+    /// controller turns to show its top edge, where the index finger presses the glowing trigger.
+    /// Positions on the interface side are "pad units": the old 2D drawing's pixels, origin at its centre, y up.
     public class MirrorPad : MonoBehaviour
     {
         public const float W = 1400, H = 960;
-        /// The box the drawing needs, in pad pixels around its centre (hands may run off the bottom).
-        public static readonly Rect Base = new Rect(-570, -500, 1140, 880);
-        public bool insets = true;
-        Rect bounds;
-        bool fitted;
-        Vector2 fitCenter, fitSize;
+        public const int Layer = 6;
+        const float U = 400;   // pad units per model unit
+        /// The box the drawing needs, in pad units around its centre (hands may run off the bottom).
+        public static readonly Rect Base = new Rect(-600, -500, 1200, 900);
+        /// The area the 3D camera renders, in pad units.
+        static readonly Rect View = new Rect(-800, -760, 1600, 1520);
 
         public Part active;
         public Color accent = Ui.Green;
@@ -26,27 +30,34 @@ namespace Alufei
         public Part gold;
         public bool thumbsUp, connectDemo, freePlay;
         public float lightbar;           // 0..1 blue flash of the light bars
+        public bool insets = true;       // may turn to show the triggers
 
         RectTransform root;
-        static Dictionary<string, Vector4> layout;
-        readonly Dictionary<string, Image> img = new Dictionary<string, Image>();
+        RawImage view;
+        RenderTexture rt;
+        Camera cam;
+        Transform stage, frame, tiltT, model;
+        Rect bounds;
+        bool fitted;
+        Vector2 fitCenter, fitSize;
+        float tilt, tiltNow, yawFree, pitchFree, rtCheck, pressL, pressR;
+        static int slots;
+        static Light key, fill, rim;
+        static Material plasticBase, skinBase;
+
+        Vector3 mRight, mUp, mNormal, mOrigin;   // the controller's own axes in model space
+        float unit = 1;
+        readonly Dictionary<string, Transform> parts = new Dictionary<string, Transform>();
+        readonly List<(Renderer r, Color baseColor, Part part, bool skin, bool light)> paint = new List<(Renderer, Color, Part, bool, bool)>();
         readonly Dictionary<Part, Image> halo = new Dictionary<Part, Image>();
-        readonly Dictionary<Part, Vector2> home = new Dictionary<Part, Vector2>();
-        Image trigFillL, trigFillR, thumbL, thumbR, handL, handR, thumbsUpImg;
-        Image arrowL, arrowR, capRingL, capRingR;
-        Inset insetR, insetL;
-        Vector2 thumbTip;
-        PadState shown;
+        readonly Dictionary<Transform, (Vector3 pos, Quaternion rot, Vector3 scale)> rest = new Dictionary<Transform, (Vector3, Quaternion, Vector3)>();
+        readonly Dictionary<Transform, Vector3> tipLocal = new Dictionary<Transform, Vector3>();
+        readonly Dictionary<string, float> swingSign = new Dictionary<string, float>();
+        Image arrowL, arrowR, arrowTrig;
+        MaterialPropertyBlock mpb;
         readonly List<Spark> sparks = new List<Spark>();
 
         class Spark { public Image i; public Vector2 v; public float life, spin; }
-
-        class Inset
-        {
-            public RectTransform card, trigger, finger, arrow;
-            public Image trigImg, glow;
-            public float press;
-        }
 
         public static MirrorPad Make(Transform parent, Vector2 pos, float scale)
         {
@@ -58,11 +69,10 @@ namespace Alufei
             return m;
         }
 
-        /// Scale and position so the drawing fits a box (canvas units, in the parent's space).
         public void Fit(Vector2 center, Vector2 size)
         {
             fitCenter = center; fitSize = size;
-            if (!fitted) { fitted = true; bounds = Wanted(); }
+            if (!fitted) { fitted = true; bounds = Base; }
             Apply();
         }
 
@@ -73,133 +83,184 @@ namespace Alufei
             root.anchoredPosition = fitCenter - bounds.center * s;
         }
 
-        /// The drawing grows to make room for the trigger insets only while one is shown.
-        Rect Wanted()
-        {
-            var b = Base;
-            bool r = insets && (active & Part.R2) != 0, l = insets && (active & Part.L2) != 0;
-            if (r) b = Rect.MinMaxRect(b.xMin, b.yMin, 730, 610);
-            if (l) b = Rect.MinMaxRect(-730, b.yMin, b.xMax, 610);
-            return b;
-        }
-
         public float Scale => root.localScale.x;
+        public RectTransform Root => root;
 
-        static void LoadLayout()
-        {
-            if (layout != null) return;
-            layout = new Dictionary<string, Vector4>();
-            var txt = Resources.Load<TextAsset>("Art/pad_layout");
-            foreach (var line in txt.text.Split('\n'))
-            {
-                if (line.StartsWith("#") || line.Trim().Length == 0) continue;
-                var p = line.Trim().Split(' ');
-                float F(int i) => float.Parse(p[i], System.Globalization.CultureInfo.InvariantCulture);
-                layout[p[0]] = new Vector4(F(1), F(2), F(3), F(4));
-            }
-        }
-
-        /// Pad pixels (y down, origin top left) to local units (y up, origin centre).
-        static Vector2 L(float x, float y) => new Vector2(x - W / 2, H / 2 - y);
-
-        Image Put(string sprite, string key, bool flip = false)
-        {
-            var v = layout[key];
-            var i = Ui.Img(root, sprite, Color.white, L(v.x, v.y), new Vector2(v.z, v.w));
-            i.name = key;
-            if (flip) i.rectTransform.localScale = new Vector3(-1, 1, 1);
-            img[key] = i;
-            return i;
-        }
-
-        Image Halo(Part p, string key, float size)
-        {
-            var v = layout[key];
-            var g = Ui.Glow(root, accent, L(v.x, v.y), size);
-            g.color = Color.clear;
-            halo[p] = g;
-            home[p] = L(v.x, v.y);
-            return g;
-        }
-
+        // ---------------------------------------------------------------- building
         void Build()
         {
-            LoadLayout();
-            // halos sit behind everything so the glow spills round the plastic
-            Halo(Part.L2, "pad_trigger_l", 420); Halo(Part.R2, "pad_trigger_r", 420);
-            Halo(Part.L1, "pad_bumper_l", 360); Halo(Part.R1, "pad_bumper_r", 360);
-            Put("pad_trigger", "pad_trigger_l"); Put("pad_trigger", "pad_trigger_r", true);
-            Image FillOver(string key, bool flip)
+            mpb = new MaterialPropertyBlock();
+            // halos sit behind the rendered controller and glow round it
+            foreach (Part p in new[] { Part.LS, Part.RS, Part.L2, Part.R2, Part.L1, Part.R1, Part.South, Part.East, Part.North, Part.West, Part.Dpad, Part.Options, Part.Create, Part.Home, Part.Touchpad })
             {
-                var v = layout[key];
-                var f = Ui.Img(root, "pad_trigger", Color.white, L(v.x, v.y), new Vector2(v.z, v.w));
-                if (flip) f.rectTransform.localScale = new Vector3(-1, 1, 1);
-                f.type = Image.Type.Filled; f.fillMethod = Image.FillMethod.Vertical; f.fillOrigin = 0; f.fillAmount = 0; f.name = key + "_fill";
-                return f;
+                float size = p == Part.LS || p == Part.RS ? 420 : p == Part.Touchpad ? 620 : p == Part.L2 || p == Part.R2 ? 480 : p == Part.Dpad ? 400 : 250;
+                var g = Ui.Glow(root, accent, Vector2.zero, size);
+                g.color = Color.clear;
+                halo[p] = g;
             }
-            trigFillL = FillOver("pad_trigger_l", false); trigFillR = FillOver("pad_trigger_r", true);
-            Put("pad_bumper", "pad_bumper_l"); Put("pad_bumper", "pad_bumper_r", true);
-            Put("pad_body", "pad_body");
-            Halo(Part.Touchpad, "pad_touchpad", 600);
-            Put("pad_touchpad", "pad_touchpad");
-            Put("pad_lightbar", "pad_lightbar_l", true); Put("pad_lightbar", "pad_lightbar_r");
-            Halo(Part.Dpad, "pad_dpad", 380);
-            Put("pad_dpad", "pad_dpad");
-            foreach (var (p, k) in new[] { (Part.North, "triangle"), (Part.East, "circle"), (Part.South, "cross"), (Part.West, "square") })
-            {
-                Halo(p, "pad_btn_" + k, 230);
-                Put("pad_btn_" + k, "pad_btn_" + k);
-            }
-            Halo(Part.Create, "pad_create", 170); Halo(Part.Options, "pad_options", 170); Halo(Part.Home, "pad_home", 190);
-            Put("pad_pill", "pad_create"); Put("pad_pill", "pad_options"); Put("pad_home", "pad_home");
-            Halo(Part.LS, "pad_stick_l", 400); Halo(Part.RS, "pad_stick_r", 400);
-            Put("pad_stick", "pad_stick_l"); Put("pad_stick", "pad_stick_r");
-            capRingL = Ui.Img(root, "halo_ring", Color.clear, home[Part.LS], new Vector2(170, 170));
-            capRingR = Ui.Img(root, "halo_ring", Color.clear, home[Part.RS], new Vector2(170, 170));
+            view = Ui.Node(root, "view", View.center, View.size).gameObject.AddComponent<RawImage>();
+            view.raycastTarget = false;
 
-            var tip = layout["thumb_tip"];
-            thumbTip = new Vector2(tip.x, -tip.y);
-            var tv = layout["thumb_l"];
-            thumbL = Ui.Img(root, "thumb_l", Color.white, Vector2.zero, new Vector2(tv.z, tv.w)); thumbL.name = "thumb_l";
-            thumbR = Ui.Img(root, "thumb_l", Color.white, Vector2.zero, new Vector2(tv.z, tv.w)); thumbR.name = "thumb_r";
-            thumbR.rectTransform.localScale = new Vector3(-1, 1, 1);
-            // pivot on the thumb tip, so it can follow the stick and stretch towards the palm
-            var piv = new Vector2(.5f + thumbTip.x / tv.z, .5f + thumbTip.y / tv.w);
-            thumbL.rectTransform.pivot = thumbR.rectTransform.pivot = piv;
-            handL = Put("hand_l", "hand_l"); handR = Put("hand_l", "hand_r", true);
-            thumbsUpImg = Ui.Img(root, "thumbs_up", Color.white, L(1080, 760), new Vector2(330, 418));
-            thumbsUpImg.gameObject.SetActive(false);
+            Lights();
+            int slot = slots++;
+            stage = new GameObject("PadStage" + slot).transform;
+            stage.position = new Vector3(4000 + (slot % 16) * 40, 2000 + (slot / 16) * 40, 0);
+            frame = new GameObject("frame").transform;
+            frame.SetParent(stage, false);
+            tiltT = new GameObject("tilt").transform;
+            tiltT.SetParent(frame, false);
+            model = Instantiate(Resources.Load<GameObject>("Models/pad3d"), tiltT).transform;
+            model.name = "pad3d";
+            foreach (var t in model.GetComponentsInChildren<Transform>(true))
+            {
+                t.gameObject.layer = Layer;
+                if (!parts.ContainsKey(t.name)) parts[t.name] = t;
+            }
+            Measure();
+            Materials();
+            foreach (var k in new[] { "StickL", "StickR", "TriggerL", "TriggerR", "BtnTriangle", "BtnCircle", "BtnCross", "BtnSquare", "BtnCreate", "BtnOptions", "BtnHome", "BumperL", "BumperR", "Dpad", "ThumbL", "ThumbR", "IndexL", "IndexR", "Touchpad" })
+                if (parts.TryGetValue(k, out var t)) rest[t] = (t.localPosition, t.localRotation, t.localScale);
+            Show("ThumbsUp", false);
+
+            var camGo = new GameObject("PadCamera");
+            camGo.transform.SetParent(stage, false);
+            cam = camGo.AddComponent<Camera>();
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = new Color(0, 0, 0, 0);
+            cam.cullingMask = 1 << Layer;
+            cam.fieldOfView = 16;
+            cam.nearClipPlane = 1; cam.farClipPlane = 40;
+            cam.depth = -5;
+            var data = camGo.AddComponent<UniversalAdditionalCameraData>();
+            data.renderPostProcessing = false;
+            data.renderShadows = true;
+            PlaceCamera();
+            Resize(true);
 
             arrowL = Ui.Img(root, "arrow_up", Color.white, Vector2.zero, new Vector2(160, 260));
             arrowR = Ui.Img(root, "arrow_round", Color.white, Vector2.zero, new Vector2(300, 300));
-            insetR = MakeInset(false);
-            insetL = MakeInset(true);
+            arrowTrig = Ui.Img(root, "arrow_up", Color.white, Vector2.zero, new Vector2(120, 200));
         }
 
-        Inset MakeInset(bool left)
+        static void Lights()
         {
-            var n = new Inset();
-            float side = left ? -1 : 1;
-            n.card = Ui.Node(root, left ? "insetL" : "insetR", new Vector2(side * 525, 405), new Vector2(400, 400));
-            Ui.Card(n.card, new Vector2(0, -10), new Vector2(400, 400), new Color(0, 0, 0, .35f));
-            Ui.Card(n.card, Vector2.zero, new Vector2(400, 400), Ui.Hex("#18204A"));
-            Ui.Img(n.card, "card_outline", Color.white.A(.25f), Vector2.zero, new Vector2(400, 400));
-            var art = Ui.Node(n.card, "art", Vector2.zero, new Vector2(400, 400));
-            art.localScale = new Vector3(side, 1, 1);
-            n.glow = Ui.Glow(art, accent, new Vector2(-80, 40), 300);
-            var body = Ui.Img(art, "side_body", Color.white, new Vector2(30, -40), new Vector2(390, 390));
-            Ui.Img(art, "side_bumper", Color.white, new Vector2(-80, 105), new Vector2(120, 52));
-            // the trigger hinges at its top, under the bumper
-            var hinge = Ui.Node(art, "hinge", new Vector2(-48, 84), Vector2.zero);
-            n.trigger = hinge;
-            n.trigImg = Ui.Img(hinge, "side_trigger", Color.white, new Vector2(-50, -70), new Vector2(150, 165));
-            n.finger = Ui.Node(hinge, "finger", Vector2.zero, Vector2.zero);
-            var f = Ui.Img(n.finger, "finger", Color.white, new Vector2(70, -210), new Vector2(150, 290));
-            f.rectTransform.localRotation = Quaternion.Euler(0, 0, 38);
-            n.arrow = Ui.Img(art, "arrow_up", Color.white, new Vector2(-150, -70), new Vector2(90, 150)).rectTransform;
-            n.card.gameObject.SetActive(false);
-            body.transform.SetAsFirstSibling(); n.glow.transform.SetAsFirstSibling();
-            return n;
+            if (key != null) return;
+            Light Make(string name, Color c, float intensity, Vector3 euler, bool shadows)
+            {
+                var go = new GameObject(name);
+                DontDestroyOnLoad(go);
+                var l = go.AddComponent<Light>();
+                l.type = LightType.Directional;
+                l.color = c; l.intensity = intensity;
+                l.cullingMask = 1 << Layer;
+                l.shadows = shadows ? LightShadows.Soft : LightShadows.None;
+                l.shadowStrength = .4f;
+                go.transform.rotation = Quaternion.Euler(euler);
+                return l;
+            }
+            // soft studio lighting: warm key from the upper left, cool fill, a rim from behind for the plastic edges
+            key = Make("PadKey", new Color(1f, .95f, .88f), .95f, new Vector3(50, 30, 0), true);
+            fill = Make("PadFill", new Color(.75f, .85f, 1f), .3f, new Vector3(20, -140, 0), false);
+            rim = Make("PadRim", Color.white, .45f, new Vector3(-35, 0, 0), false);
+        }
+
+        /// Finds the controller's own axes from its parts, whatever axis conversion the FBX went through.
+        void Measure()
+        {
+            Vector3 L(string n) => model.InverseTransformPoint(parts[n].position);
+            var sl = L("StickL"); var sr = L("StickR");
+            var tri = L("BtnTriangle"); var cross = L("BtnCross");
+            mRight = (sr - sl).normalized;
+            mUp = (tri - cross).normalized;
+            mUp = (mUp - Vector3.Dot(mUp, mRight) * mRight).normalized;
+            // viewed from above with right to the right and up up, the top face points at the viewer (Unity is left-handed)
+            mNormal = -Vector3.Cross(mRight, mUp).normalized;
+            unit = (sr - sl).magnitude / (288f / U);
+            mOrigin = (sl + sr) / 2 + mUp * (68f / U) * unit;   // the sticks sit 68 pad units below the drawing's centre
+            var rot = Quaternion.Inverse(Quaternion.LookRotation(-mNormal, mUp));
+            model.localRotation = rot;
+            model.localScale = Vector3.one / unit;
+            model.localPosition = -(rot * (mOrigin / unit));
+        }
+
+        void Materials()
+        {
+            plasticBase ??= Resources.Load<Material>("Materials/PadPlastic");
+            skinBase ??= Resources.Load<Material>("Materials/PadSkin");
+            foreach (var r in model.GetComponentsInChildren<Renderer>(true))
+            {
+                string n = r.name;
+                bool skin = n.StartsWith("Palm") || n.StartsWith("Wrist") || n.StartsWith("Finger") || n.StartsWith("ThumbMesh") || n.StartsWith("IndexMesh") || n.StartsWith("Fist") || n.StartsWith("Knuckle") || n == "ThumbUp";
+                bool nail = n.Contains("Nail");
+                bool light = n.StartsWith("Lightbar");
+                Color c;
+                if (skin) c = Ui.Hex("#F7AE85");
+                else if (nail) c = Ui.Hex("#FFD9C8");
+                else if (light) c = Ui.Hex("#5B8CFF");
+                else if (n.StartsWith("Sym")) c = Ui.Hex("#9AA3B4");
+                else if (n.StartsWith("Panel") || n.StartsWith("Cap") || n.StartsWith("TriggerCap")) c = Ui.Hex("#1E222C");
+                else if (n.StartsWith("Well") || n.StartsWith("Shaft") || n.StartsWith("Ridge") || n == "BtnCapHome") c = Ui.Hex("#2E3340");
+                else c = Ui.Hex("#F2F4F8");
+                r.sharedMaterial = skin || nail ? skinBase : plasticBase;
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+                paint.Add((r, c, PartOf(r.transform), skin || nail, light));
+            }
+        }
+
+        Part PartOf(Transform t)
+        {
+            for (; t != null && t != model; t = t.parent)
+            {
+                switch (t.name)
+                {
+                    case "StickL": return Part.LS;
+                    case "StickR": return Part.RS;
+                    case "TriggerL": return Part.L2;
+                    case "TriggerR": return Part.R2;
+                    case "BumperL": return Part.L1;
+                    case "BumperR": return Part.R1;
+                    case "BtnTriangle": return Part.North;
+                    case "BtnCircle": return Part.East;
+                    case "BtnCross": return Part.South;
+                    case "BtnSquare": return Part.West;
+                    case "BtnCreate": return Part.Create;
+                    case "BtnOptions": return Part.Options;
+                    case "BtnHome": return Part.Home;
+                    case "Dpad": return Part.Dpad;
+                    case "Touchpad": return Part.Touchpad;
+                }
+            }
+            return Part.None;
+        }
+
+        /// Frame space: x right, y up, z away from the camera; 1 unit = 1 model unit = 400 pad units.
+        Vector3 F(Vector2 pad) => frame.TransformPoint(new Vector3(pad.x / U, pad.y / U, 0));
+
+        Vector3 NormalW => model.TransformDirection(mNormal).normalized;
+        Vector3 UpW => model.TransformDirection(mUp).normalized;
+        Vector3 RightW => model.TransformDirection(mRight).normalized;
+
+        void PlaceCamera()
+        {
+            float half = View.height / 2 / U;
+            float d = half / Mathf.Tan(cam.fieldOfView * .5f * Mathf.Deg2Rad);
+            cam.transform.position = F(View.center) - frame.forward * d;
+            cam.transform.rotation = Quaternion.LookRotation(frame.forward, frame.up);
+            cam.aspect = View.width / View.height;
+        }
+
+        void Resize(bool force)
+        {
+            float px = View.width * Mathf.Abs(root.lossyScale.x);
+            int w = Mathf.Clamp(Mathf.RoundToInt(px / 64f) * 64, 128, 1536);
+            int h = Mathf.Max(64, Mathf.RoundToInt(w * View.height / View.width));
+            if (!force && rt != null && Mathf.Abs(rt.width - w) < rt.width * .25f) return;
+            if (rt != null) { cam.targetTexture = null; rt.Release(); Destroy(rt); }
+            rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32) { antiAliasing = Quality.High ? 4 : 2, name = "MirrorPad" };
+            rt.Create();
+            cam.targetTexture = rt;
+            cam.aspect = View.width / View.height;
+            view.texture = rt;
         }
 
         // ---------------------------------------------------------------- per frame
@@ -208,89 +269,206 @@ namespace Alufei
             float dt = Time.unscaledDeltaTime, now = Time.unscaledTime;
             if (fitted)
             {
-                var w = Wanted();
                 float k = 1 - Mathf.Exp(-dt * 6);
-                bounds = Rect.MinMaxRect(Mathf.Lerp(bounds.xMin, w.xMin, k), Mathf.Lerp(bounds.yMin, w.yMin, k), Mathf.Lerp(bounds.xMax, w.xMax, k), Mathf.Lerp(bounds.yMax, w.yMax, k));
+                bounds = Rect.MinMaxRect(Mathf.Lerp(bounds.xMin, Base.xMin, k), Mathf.Lerp(bounds.yMin, Base.yMin, k), Mathf.Lerp(bounds.xMax, Base.xMax, k), Mathf.Lerp(bounds.yMax, Base.yMax, k));
                 Apply();
             }
+            if (now > rtCheck) { rtCheck = now + .5f; Resize(false); }
             var s = live ? Pad.Now : new PadState();
-            shown = s;
-            bool anyActive = active != Part.None && dim;
             float pulse = .5f + .5f * Mathf.Sin(now * 4.2f);
-            Color dimC = new Color(.55f, .58f, .66f, 1);
 
-            // body and passive parts dim while something else is being taught
-            foreach (var kv in img)
+            // the whole controller: tilted a little as if held, turned to show the triggers when they are needed
+            bool trig = insets && (active & (Part.L2 | Part.R2)) != 0 && !connectDemo;
+            bool stick = (active & (Part.LS | Part.RS)) != 0;
+            tilt = trig ? (stick ? 36 : 62) : 0;
+            tiltNow = Mathf.Lerp(tiltNow, tilt, 1 - Mathf.Exp(-dt * 4));
+            if (freePlay && live && s.rs.sqrMagnitude > .04f && !s.AnyButton && s.ls.sqrMagnitude < .01f && s.l2 < .1f && s.r2 < .1f)
             {
-                if (kv.Key.StartsWith("hand") || kv.Key.EndsWith("_fill")) continue;
-                kv.Value.color = anyActive ? dimC : Color.white;
+                yawFree = Mathf.Clamp(yawFree + s.rs.x * 60 * dt, -35, 35);
+                pitchFree = Mathf.Clamp(pitchFree - s.rs.y * 50 * dt, -45, 30);
             }
-            handL.color = handR.color = thumbL.color = thumbR.color = Color.white;
+            else { yawFree = Mathf.Lerp(yawFree, 0, dt * 1.5f); pitchFree = Mathf.Lerp(pitchFree, 0, dt * 1.5f); }
+            float breathe = Mathf.Sin(now * 1.3f);
+            // positive pitch tips the top edge away; negative brings it towards the camera to show the triggers
+            tiltT.localRotation = Quaternion.AngleAxis(yawFree + breathe * .8f, Vector3.up) * Quaternion.AngleAxis(14 - tiltNow + pitchFree + breathe, Vector3.right);
 
-            // halos
+            Sticks(s, now);
+            Buttons(s);
+            Triggers(s, now);
+            Thumbs(now);
+            Paint(s, pulse);
+            Halos(s, pulse, dt);
+            Arrows(now);
+            Sparks(dt);
+        }
+
+        void Sticks(PadState s, float now)
+        {
+            Vector2 lv = s.ls, rv = s.rs;
+            float demoT = now * 1.6f;
+            if ((active & Part.LS) != 0 && lv.sqrMagnitude < .01f) lv = Demo(LeftHint(), demoT);
+            if ((active & Part.RS) != 0 && rv.sqrMagnitude < .01f) rv = Demo(RightHint(), demoT + 1);
+            if (connectDemo) lv = rv = Vector2.zero;
+            Tilt("StickL", lv, 24, s.l3);
+            Tilt("StickR", rv, 24, s.r3);
+            Tilt("Dpad", s.dpad, 7, false);
+        }
+
+        /// Tilts a part round its pivot so its top leans towards the stick direction.
+        void Tilt(string name, Vector2 v, float degrees, bool click)
+        {
+            if (!parts.TryGetValue(name, out var t) || !rest.TryGetValue(t, out var r)) return;
+            var lean = RightW * v.x + UpW * v.y;
+            float amount = Mathf.Clamp01(v.magnitude) * degrees;
+            var axis = Vector3.Cross(NormalW, lean);
+            var worldRest = t.parent.rotation * r.rot;
+            t.rotation = axis.sqrMagnitude > 1e-6f ? Quaternion.AngleAxis(amount, axis.normalized) * worldRest : worldRest;
+            t.position = t.parent.TransformPoint(r.pos) - NormalW * (click ? .03f : 0);
+        }
+
+        void Press(string name, bool down, float depth = .028f)
+        {
+            if (!parts.TryGetValue(name, out var t) || !rest.TryGetValue(t, out var r)) return;
+            var target = t.parent.TransformPoint(r.pos) - NormalW * (down ? depth : 0);
+            t.position = Vector3.Lerp(t.position, target, .6f);
+        }
+
+        void Buttons(PadState s)
+        {
+            Press("BtnTriangle", s.north); Press("BtnCircle", s.east); Press("BtnCross", s.south); Press("BtnSquare", s.west);
+            bool demo = connectDemo && Mathf.Repeat(Time.unscaledTime, 1.6f) < 1.1f;
+            Press("BtnCreate", s.create || demo, .02f); Press("BtnOptions", s.options, .02f); Press("BtnHome", s.home || demo, .02f);
+            Press("Touchpad", s.touchpad, .015f);
+            Press("BumperL", s.l1, .03f); Press("BumperR", s.r1, .03f);
+        }
+
+        void Triggers(PadState s, float now)
+        {
+            // the finger shows the press by itself until the child presses for real
+            float demo = Mathf.SmoothStep(0, 1, Mathf.PingPong(now * 1.3f, 1));
+            bool release = hint == Hint.R2Release;
+            float tr = (active & Part.R2) != 0 && s.r2 < .05f ? (release ? (1 - demo) * .4f : demo) : s.r2;
+            float tl = (active & Part.L2) != 0 && s.l2 < .05f ? demo : s.l2;
+            float k = 1 - Mathf.Exp(-Time.unscaledDeltaTime * 20);
+            pressR = Mathf.Lerp(pressR, tr, k); pressL = Mathf.Lerp(pressL, tl, k);
+            Swing("TriggerR", "IndexR", pressR);
+            Swing("TriggerL", "IndexL", pressL);
+        }
+
+        /// Swings a trigger round its hinge so the paddle moves back into the body; the index finger goes with it.
+        void Swing(string trig, string finger, float v)
+        {
+            if (!parts.TryGetValue(trig, out var t) || !rest.TryGetValue(t, out var r)) return;
+            var worldRest = t.parent.rotation * r.rot;
+            var cap = t.GetComponentInChildren<Renderer>();
+            if (!swingSign.TryGetValue(trig, out float sign))
+            {
+                t.rotation = worldRest;
+                var before = cap.bounds.center;
+                t.rotation = Quaternion.AngleAxis(20, RightW) * worldRest;
+                sign = Vector3.Dot(cap.bounds.center - before, -UpW) > 0 ? 1 : -1;
+                swingSign[trig] = sign;
+            }
+            t.rotation = Quaternion.AngleAxis(sign * 26 * v, RightW) * worldRest;
+            if (parts.TryGetValue(finger, out var f) && rest.TryGetValue(f, out var fr))
+            {
+                var fRest = f.parent.rotation * fr.rot;
+                f.rotation = Quaternion.AngleAxis(sign * 18 * v, RightW) * fRest;
+            }
+        }
+
+        /// The fingertip in world space when the finger is at its rest rotation.
+        Vector3 TipOf(Transform f, Quaternion restWorld)
+        {
+            if (!tipLocal.TryGetValue(f, out var lt))
+            {
+                var r = f.GetComponentsInChildren<Renderer>(true)[0];
+                var b = r.bounds;
+                var far = f.position + (b.center - f.position) * 2;   // the mesh runs from the pivot to the tip
+                lt = Quaternion.Inverse(f.rotation) * (far - f.position);
+                tipLocal[f] = lt;
+            }
+            return f.position + restWorld * lt;
+        }
+
+        void Thumbs(float now)
+        {
+            Aim("ThumbL", connectDemo ? Surface("BtnCapCreate", .03f, 0) : Surface("CapL", .06f, .06f));
+            Aim("ThumbR", connectDemo ? Surface("BtnCapHome", .03f, 0) : Surface("CapR", .06f, .06f));
+            bool up = thumbsUp;
+            Show("ThumbsUp", up);
+            Show("ThumbR", !up);
+            Show("PalmR", !up); Show("WristR", !up);
+            for (int i = 0; i < 3; i++) Show("FingerR" + i, !up);
+        }
+
+        /// A point on top of a part: lifted along the face normal and moved a little towards the hands.
+        Vector3 Surface(string name, float lift, float down)
+        {
+            if (!parts.TryGetValue(name, out var t)) return Vector3.zero;
+            var r = t.GetComponent<Renderer>();
+            var c = r != null ? r.bounds.center : t.position;
+            return c + NormalW * lift - UpW * down;
+        }
+
+        /// Points a thumb at a target: its pivot stays in the palm, its tip lands on the target.
+        void Aim(string name, Vector3 target)
+        {
+            if (!parts.TryGetValue(name, out var t) || !rest.TryGetValue(t, out var r) || !t.gameObject.activeSelf) return;
+            var restWorld = t.parent.rotation * r.rot;
+            t.rotation = restWorld;
+            t.localScale = r.scale;
+            var tip = TipOf(t, restWorld);
+            var from = tip - t.position; var to = target - t.position;
+            t.rotation = Quaternion.FromToRotation(from, to) * restWorld;
+            float stretch = Mathf.Clamp(to.magnitude / Mathf.Max(.001f, from.magnitude), .8f, 1.6f);
+            var axisLocal = Quaternion.Inverse(restWorld) * from.normalized;
+            var sc = r.scale;
+            t.localScale = new Vector3(sc.x * Mathf.Lerp(1, stretch, Mathf.Abs(axisLocal.x)), sc.y * Mathf.Lerp(1, stretch, Mathf.Abs(axisLocal.y)), sc.z * Mathf.Lerp(1, stretch, Mathf.Abs(axisLocal.z)));
+        }
+
+        void Show(string name, bool on)
+        {
+            if (parts.TryGetValue(name, out var t) && t.gameObject.activeSelf != on) t.gameObject.SetActive(on);
+        }
+
+        void Paint(PadState s, float pulse)
+        {
+            bool anyActive = active != Part.None && dim;
+            foreach (var (r, baseColor, part, skin, light) in paint)
+            {
+                if (!r.gameObject.activeInHierarchy) continue;
+                Color c = baseColor, e = Color.black;
+                bool on = part != Part.None && (active & part) != 0;
+                bool isGold = part != Part.None && (gold & part) != 0;
+                bool used = part != Part.None && Pad.Using(part, s);
+                if (light) { e = Color.Lerp(Ui.Hex("#2E5BFF") * .6f, Ui.Hex("#5B9BFF") * 2.4f, lightbar); c = Color.Lerp(c, Color.white, lightbar * .5f); }
+                else if (skin) { }
+                else if (isGold) { c = Color.Lerp(c, Ui.Gold, .7f); e = Ui.Gold * (.35f + .3f * pulse); }
+                else if (on) { c = Color.Lerp(c, accent, .55f); e = accent * (.25f + .45f * pulse) * (.8f + .2f * boost); }
+                else if (used && (freePlay || !dim)) { c = Color.Lerp(c, Ui.GlowC, .45f); e = Ui.GlowC * .5f; }
+                else if (anyActive) c *= new Color(.6f, .61f, .65f, 1);
+                if (used && on) e *= 1.6f;
+                mpb.Clear();
+                mpb.SetColor("_BaseColor", c);
+                mpb.SetColor("_EmissionColor", e);
+                r.SetPropertyBlock(mpb);
+            }
+        }
+
+        void Halos(PadState s, float pulse, float dt)
+        {
             foreach (var kv in halo)
             {
                 bool isGold = (gold & kv.Key) != 0;
                 bool on = (active & kv.Key) != 0 || isGold;
                 Color c = isGold ? Ui.Gold : accent;
-                float a = on ? .55f + .45f * pulse : 0;
+                float a = on ? .5f + .45f * pulse : 0;
                 if (!on && Pad.Using(kv.Key, s) && (freePlay || !dim)) { on = true; a = .7f; c = Ui.GlowC; }
                 kv.Value.color = Color.Lerp(kv.Value.color, c.A(a), 1 - Mathf.Exp(-dt * 12));
+                if (kv.Value.color.a > .01f) kv.Value.rectTransform.anchoredPosition = PartPos(kv.Key);
                 kv.Value.rectTransform.localScale = Vector3.one * (on ? 1 + .08f * pulse * boost : 1);
             }
-
-            // sticks: tilt with the real stick, or show the motion when idle
-            Vector2 lv = s.ls, rv = s.rs;
-            float demoT = now * 1.6f;
-            if ((active & Part.LS) != 0 && lv.sqrMagnitude < .01f) lv = Demo(LeftHint(), demoT);
-            if ((active & Part.RS) != 0 && rv.sqrMagnitude < .01f) rv = Demo(RightHint(), demoT + 1);
-            if (connectDemo) { lv = rv = Vector2.zero; }
-            float travel = 34;
-            Stick(Part.LS, "pad_stick_l", lv * travel, s.l3, thumbL, 1);
-            Stick(Part.RS, "pad_stick_r", rv * travel, s.r3, thumbR, -1);
-
-            // face buttons press down and flash
-            Btn(Part.North, "pad_btn_triangle", s.north, Ui.Hex("#2DD4BF"));
-            Btn(Part.East, "pad_btn_circle", s.east, Ui.Hex("#F43F5E"));
-            Btn(Part.South, "pad_btn_cross", s.south, Ui.Hex("#60A5FA"));
-            Btn(Part.West, "pad_btn_square", s.west, Ui.Hex("#E879F9"));
-            Btn(Part.Options, "pad_options", s.options, Ui.GlowC);
-            Btn(Part.Create, "pad_create", s.create || connectDemo && Mathf.Repeat(now, 1.6f) < 1.1f, Ui.GlowC);
-            Btn(Part.Home, "pad_home", s.home || connectDemo && Mathf.Repeat(now, 1.6f) < 1.1f, Ui.GlowC);
-            Btn(Part.Touchpad, "pad_touchpad", s.touchpad, Ui.GlowC);
-            Btn(Part.L1, "pad_bumper_l", s.l1, Ui.GlowC);
-            Btn(Part.R1, "pad_bumper_r", s.r1, Ui.GlowC);
-            var dp = img["pad_dpad"];
-            dp.rectTransform.localRotation = Quaternion.Euler(s.dpad.y * 8, -s.dpad.x * 8, 0);
-            dp.rectTransform.anchoredPosition = home[Part.Dpad] + s.dpad * 5;
-            if ((active & Part.Dpad) != 0 || (gold & Part.Dpad) != 0) dp.color = Color.white;
-
-            // triggers fill up as far as they are pressed
-            float l2 = s.l2, r2 = s.r2;
-            Trigger(Part.L2, img["pad_trigger_l"], trigFillL, l2);
-            Trigger(Part.R2, img["pad_trigger_r"], trigFillR, r2);
-
-            // light bars
-            Color bar = Color.Lerp(Ui.Hex("#5B8CFF").A(.55f), Ui.Hex("#3D7BFF"), lightbar);
-            img["pad_lightbar_l"].color = img["pad_lightbar_r"].color = anyActive ? bar.A(.3f) : bar;
-
-            // connect demo: thumbs press the small create button and the round button together
-            if (connectDemo)
-            {
-                float press = Mathf.Repeat(now, 1.6f) < 1.1f ? 1 : 0;
-                PlaceThumb(thumbL, L(486, 238 + 8 * press), 1, 1.45f);
-                PlaceThumb(thumbR, L(712, 572 + 8 * press), -1, 1.05f);
-            }
-
-            // thumbs up at the end of a stage
-            thumbsUpImg.gameObject.SetActive(thumbsUp);
-            thumbR.gameObject.SetActive(!thumbsUp);
-            handR.gameObject.SetActive(!thumbsUp);
-            if (thumbsUp) thumbsUpImg.rectTransform.localRotation = Quaternion.Euler(0, 0, 6 * Mathf.Sin(now * 3));
-
-            Arrows(now);
-            Insets(s, now, dt);
-            Sparks(dt);
         }
 
         Hint LeftHint()
@@ -325,117 +503,84 @@ namespace Alufei
             return Vector2.zero;
         }
 
-        void Stick(Part p, string key, Vector2 offset, bool click, Image thumb, float side)
-        {
-            var i = img[key];
-            bool on = (active & p) != 0, isGold = (gold & p) != 0;
-            var ring = p == Part.LS ? capRingL : capRingR;
-            ring.rectTransform.anchoredPosition = home[p] + offset;
-            float pulse = .5f + .5f * Mathf.Sin(Time.unscaledTime * 4.2f);
-            ring.color = on ? accent.A(.75f + .25f * pulse) : isGold ? Ui.Gold : Color.clear;
-            ring.rectTransform.localScale = Vector3.one * (1 + .08f * pulse);
-            i.rectTransform.anchoredPosition = home[p] + offset;
-            i.rectTransform.localScale = Vector3.one * (click ? .92f : 1);
-            if (on) i.color = Color.Lerp(Color.white, accent, .55f + .15f * Mathf.Sin(Time.unscaledTime * 4.2f));
-            else if (isGold) i.color = Ui.Gold;
-            if (!connectDemo) PlaceThumb(thumb, home[p] + offset + new Vector2(0, -34), side, 1);
-        }
-
-        void PlaceThumb(Image thumb, Vector2 tip, float side, float length)
-        {
-            thumb.rectTransform.anchoredPosition = tip;
-            thumb.rectTransform.localScale = new Vector3(side, length, 1);
-        }
-
-        void Btn(Part p, string key, bool down, Color flash)
-        {
-            var i = img[key];
-            bool on = (active & p) != 0, isGold = (gold & p) != 0;
-            i.rectTransform.localScale = Vector3.one * (down ? .88f : 1);
-            if (down) i.color = Color.Lerp(Color.white, flash, .6f);
-            else if (on) i.color = Color.Lerp(Color.white, accent, .5f + .2f * Mathf.Sin(Time.unscaledTime * 4.2f));
-            else if (isGold) i.color = Ui.Gold;
-        }
-
-        void Trigger(Part p, Image body, Image fill, float v)
-        {
-            bool on = (active & p) != 0, isGold = (gold & p) != 0;
-            fill.fillAmount = v;
-            fill.color = (on ? accent : Ui.GlowC).A(.95f);
-            if (on) body.color = Color.Lerp(Color.white, accent, .35f);
-            else if (isGold) body.color = Ui.Gold;
-        }
-
         void Arrows(float now)
         {
             var lh = (active & Part.LS) != 0 ? LeftHint() : Hint.None;
             var rh = (active & Part.RS) != 0 ? RightHint() : Hint.None;
             float bob = Mathf.Sin(now * 5) * 10;
             Color c = Color.Lerp(Color.white, accent, .25f);
+            var ls = Project(RestCap("StickL")); var rs = Project(RestCap("StickR"));
             arrowL.gameObject.SetActive(lh != Hint.None && !connectDemo);
             if (lh == Hint.LeftUp)
             {
                 arrowL.sprite = Ui.S("arrow_up"); arrowL.rectTransform.sizeDelta = new Vector2(160, 260);
-                arrowL.rectTransform.anchoredPosition = home[Part.LS] + new Vector2(0, 190 + bob);
+                arrowL.rectTransform.anchoredPosition = ls + new Vector2(0, 210 + bob);
             }
             else if (lh == Hint.LeftLR)
             {
                 arrowL.sprite = Ui.S("arrow_lr"); arrowL.rectTransform.sizeDelta = new Vector2(340, 150);
-                arrowL.rectTransform.anchoredPosition = home[Part.LS] + new Vector2(Mathf.Sin(now * 3.5f) * 10, 150);
+                arrowL.rectTransform.anchoredPosition = ls + new Vector2(Mathf.Sin(now * 3.5f) * 10, 170);
             }
             else if (lh == Hint.LeftAny)
             {
                 arrowL.sprite = Ui.S("arrow_round"); arrowL.rectTransform.sizeDelta = new Vector2(300, 300);
-                arrowL.rectTransform.anchoredPosition = home[Part.LS];
+                arrowL.rectTransform.anchoredPosition = ls;
             }
             arrowL.rectTransform.localRotation = lh == Hint.LeftAny ? Quaternion.Euler(0, 0, now * 60) : Quaternion.identity;
             arrowL.rectTransform.localScale = Vector3.one * boost;
             arrowL.color = c;
 
             arrowR.gameObject.SetActive(rh != Hint.None && !connectDemo);
-            arrowR.rectTransform.anchoredPosition = home[Part.RS];
+            arrowR.rectTransform.anchoredPosition = rs;
             arrowR.rectTransform.localRotation = Quaternion.Euler(0, 0, -now * 60);
             arrowR.rectTransform.localScale = Vector3.one * boost;
             arrowR.color = c;
-            arrowL.transform.SetAsLastSibling(); arrowR.transform.SetAsLastSibling();
+
+            // a press arrow beside the glowing trigger (a release arrow when letting go is the step)
+            bool trig = insets && (active & (Part.L2 | Part.R2)) != 0 && !connectDemo && tiltNow > 20;
+            arrowTrig.gameObject.SetActive(trig);
+            if (trig)
+            {
+                var p = (active & Part.R2) != 0 ? Part.R2 : Part.L2;
+                bool release = hint == Hint.R2Release;
+                arrowTrig.rectTransform.anchoredPosition = PartPos(p) + new Vector2(p == Part.R2 ? 200 : -200, (release ? 1 : -1) * Mathf.Sin(now * 5) * 12);
+                arrowTrig.rectTransform.localRotation = Quaternion.Euler(0, 0, release ? 0 : 180);
+                arrowTrig.rectTransform.localScale = Vector3.one * boost;
+                arrowTrig.color = c;
+            }
+            arrowL.transform.SetAsLastSibling(); arrowR.transform.SetAsLastSibling(); arrowTrig.transform.SetAsLastSibling();
         }
 
-        void Insets(PadState s, float now, float dt)
+        /// The top of a stick cap as if the stick stood upright (the arrows do not jump with the stick).
+        Vector3 RestCap(string stick)
         {
-            bool r = insets && (active & Part.R2) != 0 && !connectDemo, l = insets && (active & Part.L2) != 0 && !connectDemo;
-            UpdateInset(insetR, r, s.r2, now, dt, hint == Hint.R2Release);
-            UpdateInset(insetL, l, s.l2, now, dt, false);
+            if (!parts.TryGetValue(stick, out var t) || !rest.TryGetValue(t, out var r)) return Vector3.zero;
+            return t.parent.TransformPoint(r.pos) + NormalW * .32f;
         }
 
-        void UpdateInset(Inset n, bool on, float value, float now, float dt, bool release)
+        // ---------------------------------------------------------------- positions on the interface
+        /// A world point of the controller in pad units on the interface.
+        Vector2 Project(Vector3 world)
         {
-            if (n.card.gameObject.activeSelf != on) { n.card.gameObject.SetActive(on); if (on) Ui.PopIn(n.card, 0, .35f); }
-            if (!on) return;
-            n.card.SetAsLastSibling();
-            // the finger shows the press by itself until the child presses for real
-            float demo = release ? 1 - Mathf.SmoothStep(0, 1, Mathf.PingPong(now * 1.3f, 1)) : Mathf.SmoothStep(0, 1, Mathf.PingPong(now * 1.3f, 1));
-            float target = value > .05f || release ? (release ? Mathf.Max(value, demo * .3f) : value) : demo;
-            n.press = Mathf.Lerp(n.press, target, 1 - Mathf.Exp(-dt * 20));
-            n.trigger.localRotation = Quaternion.Euler(0, 0, -22 * n.press);
-            n.trigImg.color = Color.Lerp(Color.white, accent, .55f + .35f * n.press);
-            n.glow.color = accent.A(.5f + .4f * Mathf.Sin(now * 4.2f));
-            n.arrow.localRotation = Quaternion.Euler(0, 0, release ? 0 : 180);
-            n.arrow.anchoredPosition = new Vector2(-150, -70 + Mathf.Sin(now * 5) * 10 * (release ? 1 : -1));
-            n.arrow.localScale = Vector3.one * boost;
-            n.card.localScale = Vector3.one * Mathf.Lerp(n.card.localScale.x, Mathf.Min(1.25f, .85f + .15f * boost), 1 - Mathf.Exp(-dt * 8));
+            var vp = cam.WorldToViewportPoint(world);
+            return new Vector2(View.xMin + vp.x * View.width, View.yMin + vp.y * View.height);
         }
 
-        // ---------------------------------------------------------------- effects
         /// Local position of a part, for effects that start there.
         public Vector2 PartPos(Part p)
         {
-            if (p == Part.LS) return img["pad_stick_l"].rectTransform.anchoredPosition;
-            if (p == Part.RS) return img["pad_stick_r"].rectTransform.anchoredPosition;
-            if ((p == Part.R2 || p == Part.L2) && (active & p) != 0) return (p == Part.R2 ? insetR : insetL).card.anchoredPosition;
-            return home.TryGetValue(p, out var v) ? v : Vector2.zero;
+            if (cam == null) return Vector2.zero;
+            string n = p switch
+            {
+                Part.LS => "CapL", Part.RS => "CapR", Part.L2 => "TriggerCapL", Part.R2 => "TriggerCapR", Part.L1 => "BumperCapL", Part.R1 => "BumperCapR",
+                Part.North => "BtnCapTriangle", Part.East => "BtnCapCircle", Part.South => "BtnCapCross", Part.West => "BtnCapSquare",
+                Part.Dpad => "Dpad", Part.Options => "BtnCapOptions", Part.Create => "BtnCapCreate", Part.Home => "BtnCapHome", Part.Touchpad => "Touchpad",
+                _ => null
+            };
+            if (n == null || !parts.TryGetValue(n, out var t)) return Vector2.zero;
+            var r = t.GetComponent<Renderer>();
+            return Project(r != null ? r.bounds.center : t.position);
         }
-
-        public RectTransform Root => root;
 
         /// Sparkles burst out of a part: the reward for using the right one.
         public void Burst(Part p, Color? color = null, int count = 12)
@@ -468,6 +613,13 @@ namespace Alufei
                 s.i.color = s.i.color.A(Mathf.Min(1, s.life * 1.5f));
                 r.SetAsLastSibling();
             }
+        }
+
+        void OnDestroy()
+        {
+            if (cam != null) cam.targetTexture = null;
+            if (rt != null) { rt.Release(); Destroy(rt); }
+            if (stage != null) Destroy(stage.gameObject);
         }
     }
 }

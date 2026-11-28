@@ -30,6 +30,55 @@ namespace Alufei.EditorTools
         }
     }
 
+    /// The CC0 model packs: readable meshes (for static batching), no cameras or lights, legacy animation for the
+    /// two animated character packs, glossy-plastic materials with instancing.
+    public class ModelImport : AssetPostprocessor
+    {
+        void OnPreprocessModel()
+        {
+            if (!assetPath.StartsWith("Assets/Resources/Models/")) return;
+            var m = (ModelImporter)assetImporter;
+            m.isReadable = true;
+            m.importCameras = false; m.importLights = false; m.importVisibility = false;
+            m.meshCompression = ModelImporterMeshCompression.Medium;
+            bool animated = assetPath.Contains("/quat/Character") || assetPath.Contains("/mini/character");
+            m.animationType = animated ? ModelImporterAnimationType.Legacy : ModelImporterAnimationType.None;
+            m.importAnimation = animated;
+            m.generateAnimations = ModelImporterGenerateAnimations.GenerateAnimations;
+            if (assetPath.EndsWith("pad3d.fbx")) { m.materialImportMode = ModelImporterMaterialImportMode.None; m.importNormals = ModelImporterNormals.Import; }
+        }
+
+        void OnPostprocessMaterial(Material mat)
+        {
+            if (!assetPath.StartsWith("Assets/Resources/Models/")) return;
+            if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", assetPath.Contains("/quat/") ? .45f : .55f);
+            if (mat.HasProperty("_SpecularHighlights")) mat.SetFloat("_SpecularHighlights", 1);
+            mat.enableInstancing = true;
+        }
+
+        void OnPreprocessTexture()
+        {
+            if (assetPath.StartsWith("Assets/Resources/Sky/"))
+            {
+                var t = (TextureImporter)assetImporter;
+                t.textureShape = TextureImporterShape.TextureCube;
+                var st = new TextureImporterSettings();
+                t.ReadTextureSettings(st);
+                st.generateCubemap = TextureImporterGenerateCubemap.Cylindrical;
+                st.cubemapConvolution = TextureImporterCubemapConvolution.None;
+                t.SetTextureSettings(st);
+                t.maxTextureSize = 2048;
+                t.mipmapEnabled = true;
+                return;
+            }
+            if (!assetPath.StartsWith("Assets/Resources/Models/")) return;
+            var ti = (TextureImporter)assetImporter;
+            var a = ti.GetPlatformTextureSettings("Android");
+            a.overridden = true; a.format = TextureImporterFormat.ASTC_6x6; a.maxTextureSize = 1024;
+            ti.SetPlatformTextureSettings(a);
+        }
+    }
+
     public class AudioImport : AssetPostprocessor
     {
         void OnPreprocessAudio()
@@ -47,8 +96,8 @@ namespace Alufei.EditorTools
 
     public static class BuildTools
     {
-        public const string Version = "1.0.0";
-        public const int VersionCode = 1;
+        public const string Version = "1.1.0";
+        public const int VersionCode = 2;
         const string Scene = "Assets/Scenes/Main.unity", Settings = "Assets/Settings", Mats = "Assets/Resources/Materials";
         public const string Keystore = "/home/ib/.android/alufei-hashelet.keystore";
 
@@ -79,7 +128,29 @@ namespace Alufei.EditorTools
                 urp = UniversalRenderPipelineAsset.Create(data);
                 AssetDatabase.CreateAsset(urp, urpPath);
             }
+            if (!data.rendererFeatures.Exists(f => f is ScreenSpaceAmbientOcclusion))
+            {
+                var ssao = ScriptableObject.CreateInstance<ScreenSpaceAmbientOcclusion>();
+                ssao.name = "SSAO";
+                AssetDatabase.AddObjectToAsset(ssao, data);
+                data.rendererFeatures.Add(ssao);
+                var so2 = new SerializedObject(ssao);
+                var st = so2.FindProperty("m_Settings");
+                void F(string n, float v) { var p = st?.FindPropertyRelative(n); if (p != null) p.floatValue = v; }
+                F("Intensity", 1.6f); F("Radius", .45f); F("DirectLightingStrength", .25f); F("Falloff", 60f);
+                var sc = st?.FindPropertyRelative("SampleCount"); if (sc != null) sc.intValue = 1;   // medium
+                var ds = st?.FindPropertyRelative("Downsample"); if (ds != null) ds.boolValue = true;
+                so2.ApplyModifiedPropertiesWithoutUndo();
+                var dso = new SerializedObject(data);
+                var map = dso.FindProperty("m_RendererFeatureMap");
+                AssetDatabase.SaveAssets();
+                if (map != null && AssetDatabase.TryGetGUIDAndLocalFileIdentifier(ssao, out string _, out long localId))
+                { map.InsertArrayElementAtIndex(map.arraySize); map.GetArrayElementAtIndex(map.arraySize - 1).longValue = localId; }
+                dso.ApplyModifiedPropertiesWithoutUndo();
+                EditorUtility.SetDirty(data);
+            }
             urp.msaaSampleCount = 4;
+            urp.supportsCameraDepthTexture = true;
             urp.shadowDistance = 55;
             urp.shadowCascadeCount = 2;
             urp.supportsHDR = true;
@@ -130,16 +201,48 @@ namespace Alufei.EditorTools
                 m.SetTexture("_BaseMap", AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Resources/Art/confetti.png"));
             });
             Make("Sky", "Skybox/Procedural", m => { m.SetFloat("_SunSize", .03f); m.SetFloat("_AtmosphereThickness", .8f); m.SetFloat("_Exposure", 1.25f); });
+            Make("SkyHDRI", "Skybox/Cubemap", m =>
+            {
+                m.SetTexture("_Tex", AssetDatabase.LoadAssetAtPath<Cubemap>("Assets/Resources/Sky/sky.hdr"));
+                m.SetFloat("_Exposure", 1.0f); m.SetFloat("_Rotation", 120);
+                m.SetColor("_Tint", new Color(.5f, .5f, .5f));
+            });
+            Make("PadPlastic", "Universal Render Pipeline/Lit", m =>
+            {
+                m.SetFloat("_Smoothness", .86f); m.SetFloat("_Metallic", 0);
+                m.EnableKeyword("_EMISSION"); m.SetColor("_EmissionColor", Color.black);
+                m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+            });
+            Make("PadSkin", "Universal Render Pipeline/Lit", m =>
+            {
+                m.SetFloat("_Smoothness", .42f);
+                m.EnableKeyword("_EMISSION"); m.SetColor("_EmissionColor", Color.black);
+                m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+            });
+            Make("Balloon", "Universal Render Pipeline/Lit", m =>
+            {
+                m.SetFloat("_Smoothness", .93f);
+                m.EnableKeyword("_EMISSION"); m.SetColor("_EmissionColor", Color.black);
+                m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+            });
 
             // global volume: soft bloom only
             string volPath = Settings + "/Volume.asset";
-            var profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(volPath);
-            if (profile == null)
+            AssetDatabase.DeleteAsset(volPath);
+            var profile = ScriptableObject.CreateInstance<VolumeProfile>();
+            AssetDatabase.CreateAsset(profile, volPath);
             {
-                profile = ScriptableObject.CreateInstance<VolumeProfile>();
-                AssetDatabase.CreateAsset(profile, volPath);
+                // the warm, vivid toy look: bloom on glowing things, neutral tonemapping with richer colour,
+                // a soft vignette and a gentle blur on the far background
                 var bloom = profile.Add<Bloom>(true);
-                bloom.intensity.Override(.45f); bloom.threshold.Override(1f); bloom.scatter.Override(.6f);
+                bloom.intensity.Override(.6f); bloom.threshold.Override(.95f); bloom.scatter.Override(.65f); bloom.highQualityFiltering.Override(true);
+                var tm = profile.Add<Tonemapping>(true); tm.mode.Override(TonemappingMode.Neutral);
+                var ca = profile.Add<ColorAdjustments>(true);
+                ca.saturation.Override(24f); ca.contrast.Override(14f); ca.postExposure.Override(-.05f);
+                var wb = profile.Add<WhiteBalance>(true); wb.temperature.Override(8f);
+                var vg = profile.Add<Vignette>(true); vg.intensity.Override(.22f); vg.smoothness.Override(.45f);
+                var dof = profile.Add<DepthOfField>(true);
+                dof.mode.Override(DepthOfFieldMode.Gaussian); dof.gaussianStart.Override(38f); dof.gaussianEnd.Override(120f); dof.gaussianMaxRadius.Override(1f); dof.highQualitySampling.Override(false);
                 foreach (var c in profile.components) AssetDatabase.AddObjectToAsset(c, profile);
             }
 
@@ -179,6 +282,21 @@ namespace Alufei.EditorTools
             gs.ApplyModifiedPropertiesWithoutUndo();
             AssetDatabase.SaveAssets();
             Debug.Log("SETUP OK");
+        }
+
+        /// Prints the size, renderers and animation clips of a few models (a debugging aid).
+        public static void ProbeModels()
+        {
+            foreach (var path in new[] { "quat/Character", "car/vehicle-suv", "mini/character-male-a", "quat/Star", "plat/flowers" })
+            {
+                var go = (GameObject)UnityEngine.Object.Instantiate(Resources.Load<GameObject>("Models/" + path));
+                var sb = new System.Text.StringBuilder("PROBE " + path + " rot=" + go.transform.rotation.eulerAngles + " scale=" + go.transform.localScale);
+                foreach (var r in go.GetComponentsInChildren<Renderer>(true)) sb.Append(" | ").Append(r.GetType().Name).Append(' ').Append(r.name).Append(" b=").Append(r.bounds.size).Append(" c=").Append(r.bounds.center).Append(" mat=").Append(r.sharedMaterial ? r.sharedMaterial.shader.name : "none");
+                var an = go.GetComponentInChildren<Animation>();
+                if (an != null) foreach (AnimationState st in an) sb.Append(" clip=").Append(st.name);
+                Debug.Log(sb.ToString());
+                UnityEngine.Object.DestroyImmediate(go);
+            }
         }
 
         /// A computer build for the self-test and screenshots; never published.

@@ -28,7 +28,7 @@ namespace Alufei
             if (sprites.TryGetValue(name, out var s)) return s;
             var tex = Resources.Load<Texture2D>("Art/" + name);
             if (tex == null) { Debug.LogError("Missing art " + name); tex = Texture2D.whiteTexture; }
-            Vector4 border = name == "card" || name == "card_outline" ? new Vector4(64, 64, 64, 64) : Vector4.zero;
+            Vector4 border = name == "card" || name == "card_outline" || name == "card_shine" || name == "card_shadow" ? new Vector4(64, 64, 64, 64) : Vector4.zero;
             s = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(.5f, .5f), 100, 0, SpriteMeshType.FullRect, border);
             s.name = name;
             sprites[name] = s;
@@ -87,7 +87,7 @@ namespace Alufei
             if (sprite != null) i.sprite = S(sprite);
             i.color = color;
             i.raycastTarget = raycast;
-            if (sprite == "card" || sprite == "card_outline") { i.type = Image.Type.Sliced; i.pixelsPerUnitMultiplier = 64f / Radius; }
+            if (sprite == "card" || sprite == "card_outline" || sprite == "card_shine" || sprite == "card_shadow") { i.type = Image.Type.Sliced; i.pixelsPerUnitMultiplier = 64f / Radius; }
             return i;
         }
 
@@ -101,9 +101,15 @@ namespace Alufei
         /// A card with a soft darker shadow under it, the look of every panel in the mockups.
         public static Image ShadowCard(Transform parent, Vector2 pos, Vector2 size, Color color, float radius = Radius)
         {
-            var sh = Card(parent, pos + new Vector2(0, -10), size, new Color(0, 0, 0, .28f), radius);
+            // a soft blurred shadow under the card, the card, and a glossy sheen on its top half
+            var sh = Img(parent, "card_shadow", Color.white, pos + new Vector2(0, -16), size + new Vector2(40, 40));
+            sh.pixelsPerUnitMultiplier = 64f / (radius + 20);
             sh.name = "shadow";
-            return Card(parent, pos, size, color, radius);
+            var card = Card(parent, pos, size, color, radius);
+            var shine = Img(card.transform, "card_shine", Color.white.A(.9f), Vector2.zero, size);
+            shine.pixelsPerUnitMultiplier = 64f / radius;
+            shine.name = "shine";
+            return card;
         }
 
         public static TextMeshProUGUI Text(Transform parent, string text, float size, Color color, Vector2 pos, Vector2 box,
@@ -143,6 +149,15 @@ namespace Alufei
         }
 
         /// Radial progress ring: returns the fill image (fillAmount 0..1).
+        /// A ring whose fill glides from empty to the value it is given.
+        public static Image AnimatedRing(Transform parent, Vector2 pos, float size, Color color, Color back, float value, float delay = .2f)
+        {
+            var f = Ring(parent, pos, size, color, back);
+            f.fillAmount = 0;
+            f.gameObject.AddComponent<RingFill>().Set(value, delay);
+            return f;
+        }
+
         public static Image Ring(Transform parent, Vector2 pos, float size, Color color, Color back)
         {
             Img(parent, "ring", back, pos, new Vector2(size, size)).name = "ringBack";
@@ -160,7 +175,10 @@ namespace Alufei
         {
             var bg = Fill(Img(parent, null, Navy, Vector2.zero, Vector2.zero, true).rectTransform);
             bg.name = "background";
-            Img(parent, "bg_glow", Color.white, glowPos, new Vector2(glowSize * 1.5f, glowSize));
+            var g = Img(parent, "bg_glow", Color.white, glowPos, new Vector2(glowSize * 1.5f, glowSize));
+            g.gameObject.AddComponent<BgGlow>();
+            var g2 = Img(parent, "bg_glow", Ui.Hex("#7C6CF0").A(.35f), glowPos + new Vector2(500, 200), new Vector2(glowSize * .8f, glowSize * .6f));
+            g2.gameObject.AddComponent<BgGlow>().drift = 1;
         }
 
         public static Btn Button(Transform parent, string label, Color color, Vector2 pos, Vector2 size, Action tap, string icon = null, float textSize = 64)
@@ -169,6 +187,8 @@ namespace Alufei
             var sh = Card(b.transform, new Vector2(0, -10), size, Color.Lerp(color, Color.black, .35f), Mathf.Min(Radius, size.y / 2));
             var face = Card(b.transform, Vector2.zero, size, color, Mathf.Min(Radius, size.y / 2));
             face.name = "face";
+            var shine = Img(face.transform, "card_shine", Color.white.A(.85f), Vector2.zero, size);
+            shine.pixelsPerUnitMultiplier = 64f / Mathf.Min(Radius, size.y / 2);
             b.face = face.rectTransform;
             sh.transform.SetParent(b.transform, false);
             if (icon != null && label != null)
@@ -233,6 +253,36 @@ namespace Alufei
                 yield return null;
             }
             if (t != null) t.localScale = Vector3.one;
+        }
+    }
+
+    /// The soft glow behind every screen breathes and drifts slowly.
+    public class BgGlow : MonoBehaviour
+    {
+        public float drift;
+        Vector2 home; Vector3 scale;
+        void Start() { home = ((RectTransform)transform).anchoredPosition; scale = transform.localScale; }
+        void Update()
+        {
+            float t = Time.unscaledTime;
+            transform.localScale = scale * (1 + .06f * Mathf.Sin(t * .7f + drift * 2));
+            ((RectTransform)transform).anchoredPosition = home + new Vector2(Mathf.Sin(t * .23f + drift * 3), Mathf.Cos(t * .19f + drift)) * (60 + drift * 220);
+        }
+    }
+
+    /// Glides a ring's fill to its value with an eased curve.
+    public class RingFill : MonoBehaviour
+    {
+        float target, delay, from, t = -1;
+        Image img;
+        public void Set(float value, float wait) { img = GetComponent<Image>(); target = value; delay = wait; from = img.fillAmount; t = 0; }
+        void Update()
+        {
+            if (t < 0) return;
+            t += Time.unscaledDeltaTime;
+            float k = Mathf.Clamp01((t - delay) / .9f);
+            img.fillAmount = Mathf.Lerp(from, target, Ui.EaseOut(k));
+            if (k >= 1) t = -1;
         }
     }
 
@@ -349,9 +399,12 @@ namespace Alufei
         {
             pressed = Mathf.Max(0, pressed - Time.unscaledDeltaTime * 4);
             bool focused = layer != null && layer.current == this && Focus.Visible;
-            float target = down ? .92f : 1 - .08f * Mathf.Sin(pressed * Mathf.PI) + (focused ? .04f + .015f * Mathf.Sin(Time.unscaledTime * 5) : 0);
+            float target = 1 + (focused ? .04f + .015f * Mathf.Sin(Time.unscaledTime * 5) : 0);
+            // squash on press: wider and flatter, then a springy return
+            float sq = down ? .14f : .14f * Mathf.Sin(pressed * Mathf.PI) * (pressed > .5f ? 1 : -.4f);
+            var want = new Vector3(target * (1 + sq * .6f), target * (1 - sq), 1);
             var t = face != null ? face : (RectTransform)transform;
-            t.localScale = Vector3.Lerp(t.localScale, Vector3.one * target, 1 - Mathf.Exp(-Time.unscaledDeltaTime * 18));
+            t.localScale = Vector3.Lerp(t.localScale, want, 1 - Mathf.Exp(-Time.unscaledDeltaTime * 22));
         }
     }
 

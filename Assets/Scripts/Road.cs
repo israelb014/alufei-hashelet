@@ -139,7 +139,7 @@ namespace Alufei
 
         void DrawTrack()
         {
-            Toy.Part(transform, Toy.Prim(PrimitiveType.Cylinder), Ui.Hex("#8FD16E"), new Vector3(0, -.06f, 0), new Vector3(1200, .05f, 1200), default, .05f);
+            Ground.Disc(transform, new Vector3(0, -.06f, 0), 900, Ground.Make(Ui.Hex("#7CC85A"), Ui.Hex("#A6DB78"), 120));
             var lanes = Toy.Stripes(new[] { Ui.Hex("#FF8A8A"), Ui.Hex("#FFD27A"), Ui.Hex("#8EDB8E"), Ui.Hex("#8CC4FF") }, 64, 4);
             Toy.Mesh(transform, Toy.Ribbon(pts, width, .03f, true), Toy.TexLit(lanes, .15f));
             var curbTex = new Texture2D(4, 2, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Point };
@@ -159,8 +159,7 @@ namespace Alufei
                 foreach (float side in new[] { -1f, 1f })
                 {
                     var p = Pos(i, side * (width / 2 + 1.6f));
-                    var cone = Toy.Part(transform, Toy.Cone(), Ui.Hex("#FF8A3D"), p, new Vector3(.7f, 1.1f, .7f), default, .4f);
-                    Toy.Part(cone.transform, Toy.Prim(PrimitiveType.Cylinder), Color.white, new Vector3(0, .45f, 0), new Vector3(.62f, .06f, .62f), default, .4f, 0, false);
+                    Models.Fit("car/item-cone", Toy.Decor(transform), p, 1.05f, i * 13, true, .01f);
                 }
                 var tp = Pos(i + 8, (rnd.Next(2) == 0 ? -1 : 1) * (width / 2 + 7 + (float)rnd.NextDouble() * 10));
                 if (FarFromRoad(tp, width / 2 + 5)) Toy.Tree(transform, tp, 1.6f + (float)rnd.NextDouble(), rnd.Next(2) == 0 ? Ui.Hex("#6CC56A") : Ui.Hex("#83D26B"));
@@ -171,10 +170,65 @@ namespace Alufei
                 }
             }
             for (int i = 0; i < 10; i++) Toy.Cloud(transform, new Vector3(-150 + i * 40, 35 + (i % 3) * 5, 120 + (i % 2) * 60), 6 + i % 3);
+            Town(rnd);
             for (int i = 0; i < 8; i++)
             {
                 float a = i * Mathf.PI / 4;
                 Toy.Ball(transform, Ui.Hex("#9ED98A"), new Vector3(Mathf.Cos(a) * 260, -10, Mathf.Sin(a) * 260 + 150), new Vector3(120, 50, 90), .05f);
+            }
+        }
+
+        /// A toy town round the road: houses, bridges over the road, flags, and little people cheering.
+        void Town(System.Random rnd)
+        {
+            var decor = Toy.Decor(transform);
+            string[] houses = { "city/building-type-a", "city/building-type-b", "city/building-type-c", "city/building-type-d", "city/building-type-e", "city/building-type-f", "city/building-type-g", "city/building-type-h" };
+            int k = 0;
+            for (int i = 10; i < pts.Count; i += 26)
+            {
+                float side = (k++ % 2 == 0) ? 1 : -1;
+                float off = side * (width / 2 + 15 + (float)rnd.NextDouble() * 6);
+                var p = Pos(i, off);
+                if (!FarFromRoad(p, width / 2 + 11)) continue;
+                Models.Fit(houses[k % houses.Length], decor, p, 7.5f + (float)rnd.NextDouble() * 2, YawAt(i) + (side > 0 ? -90 : 90), true, .02f);
+            }
+            // bridges the car drives under
+            foreach (float f in new[] { .3f, .68f })
+            {
+                float at = length * f;
+                var c = Pos(at, 0);
+                var q = Quaternion.Euler(0, YawAt(at), 0);
+                var b = new GameObject("bridge").transform; b.SetParent(decor, false); b.position = c; b.rotation = q;
+                float span = width + 6;
+                foreach (float sx in new[] { -1f, 1f })
+                {
+                    Toy.Block(b, Ui.Hex("#FFB547"), new Vector3(sx * span / 2, 3.4f, 0), new Vector3(1.4f, 6.8f, 2.2f), 0, .35f);
+                    Toy.Block(b, Ui.Hex("#FF8A3D"), new Vector3(sx * span / 2, 7.2f, 0), new Vector3(1.8f, .8f, 2.6f), 0, .3f);
+                }
+                Toy.Block(b, Ui.Hex("#4FA8FF"), new Vector3(0, 7.1f, 0), new Vector3(span + 1, .9f, 2.4f), 0, .35f);
+                for (int r = -6; r <= 6; r++) Toy.Block(b, Color.white, new Vector3(r * span / 13f, 7.95f, 1.05f), new Vector3(.18f, .9f, .18f), 0, .08f);
+                Toy.Block(b, Color.white, new Vector3(0, 8.35f, 1.05f), new Vector3(span, .18f, .18f), 0, .08f);
+                Models.Fit("plat/flag", b, new Vector3(-span / 2, 7.6f, 0), 2.4f, 90);
+                Models.Fit("plat/flag", b, new Vector3(span / 2, 7.6f, 0), 2.4f, -90);
+            }
+            // flags and banners along the road
+            for (int i = 6; i < pts.Count; i += 22)
+            {
+                float side = (i / 22) % 2 == 0 ? 1 : -1;
+                var p = Pos(i, side * (width / 2 + 3.2f));
+                Models.Fit(i % 44 == 6 ? "town/banner-red" : "plat/flag", decor, p, 2.6f, YawAt(i) + (side > 0 ? -90 : 90), true, .015f);
+            }
+            // little people cheering in groups
+            string[] people = { "mini/character-female-a", "mini/character-male-a", "mini/character-female-b", "mini/character-male-b", "mini/character-male-c", "mini/character-female-c" };
+            int g = 0;
+            for (int i = 40; i < pts.Count; i += 64)
+            {
+                float side = (g++ % 2 == 0) ? -1 : 1;
+                for (int j = 0; j < 3; j++)
+                {
+                    var p = Pos(i + j * 1.6f, side * (width / 2 + 4.6f + (j % 2) * .8f));
+                    Cheer.Make(transform, people[(g * 3 + j) % people.Length], p, YawAt(i) + (side > 0 ? -90 : 90));
+                }
             }
         }
 
@@ -189,28 +243,28 @@ namespace Alufei
             car = new GameObject("car").transform;
             car.SetParent(transform, false);
             body = new GameObject("body").transform; body.SetParent(car, false);
-            Toy.Block(body, Ui.Hex("#FF5D5D"), new Vector3(0, .72f, 0), new Vector3(2f, .8f, 3.1f), 0, .25f);
-            Toy.Block(body, Ui.Hex("#FFC27A"), new Vector3(0, 1.36f, -.25f), new Vector3(1.6f, .74f, 1.7f), 0, .2f);
-            Toy.Block(body, Ui.Hex("#7CC8FF"), new Vector3(0, 1.4f, -1.08f), new Vector3(1.3f, .46f, .1f), 0, .06f);
-            Toy.Block(body, Ui.Hex("#7CC8FF"), new Vector3(0, 1.4f, .58f), new Vector3(1.3f, .46f, .1f), 0, .06f);
-            Toy.Block(body, Ui.Hex("#7CC8FF"), new Vector3(.79f, 1.4f, -.25f), new Vector3(.1f, .42f, 1.25f), 0, .06f);
-            Toy.Block(body, Ui.Hex("#7CC8FF"), new Vector3(-.79f, 1.4f, -.25f), new Vector3(.1f, .42f, 1.25f), 0, .06f);
-            Toy.Block(body, Ui.Hex("#FFD27A"), new Vector3(0, .7f, -1.56f), new Vector3(.8f, .3f, .05f), 0, .04f);
-            Toy.Block(body, Ui.Hex("#FFA14A"), new Vector3(0, .5f, -1.62f), new Vector3(1.6f, .36f, .3f), 0, .12f);
-            Toy.Block(body, Ui.Hex("#9AA3B5"), new Vector3(0, .45f, 1.6f), new Vector3(1.9f, .3f, .3f), 0, .12f);
-            Toy.Part(body, Toy.Prim(PrimitiveType.Sphere), Ui.Hex("#FFF3B0"), new Vector3(.6f, .8f, 1.55f), new Vector3(.35f, .3f, .15f), default, .8f, .8f);
-            Toy.Part(body, Toy.Prim(PrimitiveType.Sphere), Ui.Hex("#FFF3B0"), new Vector3(-.6f, .8f, 1.55f), new Vector3(.35f, .3f, .15f), default, .8f, .8f);
-            Toy.Part(body, Toy.Prim(PrimitiveType.Sphere), Ui.Hex("#FF3B3B"), new Vector3(.6f, .8f, -1.56f), new Vector3(.3f, .22f, .12f), default, .8f, .6f);
-            Toy.Part(body, Toy.Prim(PrimitiveType.Sphere), Ui.Hex("#FF3B3B"), new Vector3(-.6f, .8f, -1.56f), new Vector3(.3f, .22f, .12f), default, .8f, .6f);
-            foreach (var (x, z) in new[] { (1f, 1.05f), (-1f, 1.05f), (1f, -1.05f), (-1f, -1.05f) })
+            var model = Models.FitLength("car/vehicle-suv", body, Vector3.zero, 3.5f, 0);
+            Models.Tint(model, Color.white);
+            // the wheels become their own pivots on the car, so they can spin and steer while the body wobbles
+            var found = new List<Transform>();
+            foreach (var n in new[] { "wheel-fl", "wheel-fr", "wheel-bl", "wheel-br" })
+                foreach (var t in model.GetComponentsInChildren<Transform>()) if (t.name.StartsWith(n)) { found.Add(t); break; }
+            foreach (var w in found)
             {
-                var w = new GameObject("wheel").transform; w.SetParent(car, false); w.localPosition = new Vector3(x, .42f, z);
-                var tire = Toy.Part(w, Toy.Prim(PrimitiveType.Cylinder), Ui.Hex("#3A3F4E"), Vector3.zero, new Vector3(.84f, .2f, .84f), new Vector3(0, 0, 90), .3f);
-                Toy.Part(tire.transform, Toy.Prim(PrimitiveType.Cylinder), Ui.Hex("#E7EBF2"), new Vector3(0, x > 0 ? .6f : -.6f, 0), new Vector3(.5f, .4f, .5f), default, .6f);
-                wheels.Add(w);
+                var r = w.GetComponent<Renderer>();
+                var pivot = new GameObject("wheel").transform;
+                pivot.SetParent(car, false);
+                pivot.position = r != null ? r.bounds.center : w.position;
+                pivot.rotation = car.rotation;
+                w.SetParent(pivot, true);
+                wheels.Add(pivot);
+                wheelRest.Add(pivot.localPosition);
             }
             s = 2; d = 0; err = 0; v = auto ? 4.5f : 0;
         }
+
+        readonly List<Vector3> wheelRest = new List<Vector3>();
+        float pitchV, pitchNow, rollNow, puffAt, lastV;
 
         void AddCoin(float at, int k)
         {
@@ -220,8 +274,8 @@ namespace Alufei
             t.position = Pos(at, off) + Vector3.up * 1.1f;
             t.rotation = Quaternion.Euler(0, YawAt(at), 0);
             var inner = new GameObject("spin").transform; inner.SetParent(t, false);
-            Toy.Part(inner, Toy.Prim(PrimitiveType.Cylinder), Ui.Hex("#FFC93C"), Vector3.zero, new Vector3(1.2f, .1f, 1.2f), new Vector3(90, 0, 0), .7f, .45f);
-            Toy.Part(inner, Toy.Star(), Ui.Hex("#FFF1A8"), new Vector3(0, 0, 0), new Vector3(.6f, .6f, 1.2f), default, .6f, .3f);
+            var coin = Models.Fit("quat/Coin", inner, new Vector3(0, -.7f, 0), 1.4f);
+            Models.Tint(coin, Ui.Hex("#FFC93C"), .35f);
             inner.gameObject.AddComponent<Spin>().speed = 160;
             Fx3D.Glow(t, Vector3.zero, 2.8f, Ui.Hex("#FFE27A").A(.7f));
             coins.Add(new Coin { s = at, d = off, t = t });
@@ -294,10 +348,23 @@ namespace Alufei
             car.rotation = Quaternion.Euler(0, carYawSmooth, 0);
             float squash = Time.time - bumpAt < .3f ? Mathf.Sin((Time.time - bumpAt) / .3f * Mathf.PI) * .08f : 0;
             body.localScale = new Vector3(1 + squash, 1 - squash, 1);
-            body.localRotation = Quaternion.Euler(-v * .4f * (p.r2 > .3f ? 1 : 0), 0, -steer * 3);
+            // suspension: the body pitches with speeding up and slowing down, rolls into turns, then settles
+            float accel = (v - lastV) / Mathf.Max(dt, 1e-4f);
+            lastV = v;
+            pitchV += (-accel * .9f - pitchNow * 60 - pitchV * 9) * dt;
+            pitchNow += pitchV * dt;
+            rollNow = Mathf.Lerp(rollNow, steer * Mathf.Clamp01(v / 3) * 4, 1 - Mathf.Exp(-dt * 6));
+            body.localRotation = Quaternion.Euler(Mathf.Clamp(pitchNow, -6, 6), 0, -rollNow);
+            body.localPosition = Vector3.up * (Mathf.Sin(Time.time * 9) * .015f * Mathf.Clamp01(v / 4));
+            // dust puffs behind the wheels when the car pulls away, turns hard or bumps
+            if (v > 1.2f && (accel > 1 || Mathf.Abs(steer) > .6f || Time.time - bumpAt < .3f) && Time.time > puffAt)
+            {
+                puffAt = Time.time + .1f;
+                for (int i = 2; i < wheels.Count; i++) Fx3D.Puff(wheels[i].position + Vector3.up * .1f);
+            }
             wheelSpin += v * dt / .42f * Mathf.Rad2Deg;
             for (int i = 0; i < wheels.Count; i++)
-                wheels[i].localRotation = Quaternion.Euler(wheelSpin, i < 2 ? steer * 25 : 0, 0);
+                wheels[i].localRotation = Quaternion.Euler(0, i < 2 ? steer * 25 : 0, 0) * Quaternion.Euler(wheelSpin, 0, 0);
 
             // chase camera
             var fwd = Quaternion.Euler(0, carYawSmooth, 0) * Vector3.forward;

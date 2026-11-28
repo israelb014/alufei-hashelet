@@ -239,74 +239,93 @@ namespace Alufei
             return m;
         }
 
-        // ---------------------------------------------------------------- scenery
+        // ---------------------------------------------------------------- scenery (CC0 models from Kenney and Quaternius)
+        /// Decoration that never moves lives under one child, combined into static batches once the world is built.
+        public static Transform Decor(Transform world)
+        {
+            var d = world.Find("decor");
+            if (d == null) { d = new GameObject("decor").transform; d.SetParent(world, false); }
+            return d;
+        }
+
+        static readonly string[] trees = { "quat/Tree", "quat/Tree_Fruit", "plat/tree", "city/tree-large", "fair/tree-large", "plat/tree-pine" };
+        static readonly string[] bushes = { "quat/Bush", "quat/Bush_Fruit", "quat/Bush" };
+        static readonly string[] flowers = { "plat/flowers", "plat/flowers-tall", "fair/flowers" };
+        static readonly string[] clouds = { "quat/Cloud_1", "quat/Cloud_2", "quat/Cloud_3" };
+
         public static void Tree(Transform p, Vector3 pos, float size, Color leaves)
         {
-            var t = new GameObject("tree").transform; t.SetParent(p, false); t.localPosition = pos;
-            Part(t, Prim(PrimitiveType.Cylinder), Ui.Hex("#9C6B4A"), new Vector3(0, size * .6f, 0), new Vector3(size * .28f, size * .6f, size * .28f));
-            Ball(t, leaves, new Vector3(0, size * 1.55f, 0), size * 1.5f, .1f);
-            Ball(t, Color.Lerp(leaves, Color.white, .12f), new Vector3(size * .45f, size * 1.95f, size * .1f), size * .95f, .1f);
-            Ball(t, Color.Lerp(leaves, Color.black, .08f), new Vector3(-size * .5f, size * 1.35f, -size * .2f), size * 1.0f, .1f);
+            var t = Models.Fit(Models.Pick(trees, pos), Decor(p), pos, size * 2.7f, pos.x * 37 % 360, true, .02f);
         }
 
         public static void Bush(Transform p, Vector3 pos, float size, Color c, Color? flower = null)
         {
-            var t = new GameObject("bush").transform; t.SetParent(p, false); t.localPosition = pos;
-            Ball(t, c, new Vector3(0, size * .4f, 0), new Vector3(size * 1.3f, size, size * 1.3f), .1f);
-            Ball(t, Color.Lerp(c, Color.white, .1f), new Vector3(size * .45f, size * .3f, size * .2f), size * .8f, .1f);
-            Ball(t, Color.Lerp(c, Color.black, .06f), new Vector3(-size * .4f, size * .3f, -size * .2f), size * .85f, .1f);
+            Models.Fit(Models.Pick(bushes, pos), Decor(p), pos, size * 1.15f, pos.z * 53 % 360, true, .015f);
             if (flower.HasValue)
-                for (int i = 0; i < 5; i++)
+                for (int i = 0; i < 2; i++)
                 {
-                    float a = i * 1.3f;
-                    Ball(t, flower.Value, new Vector3(Mathf.Cos(a) * size * .55f, size * (.5f + .25f * Mathf.Sin(a * 2)), Mathf.Sin(a) * size * .55f), size * .22f, .5f);
+                    float a = i * 2.4f + pos.x;
+                    Models.FitLength(Models.Pick(flowers, pos + Vector3.right * i), Decor(p), pos + new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * size * .85f, .6f, a * 57, false, .01f);
                 }
         }
 
         public static void Flower(Transform p, Vector3 pos, Color c)
         {
-            Part(p, Prim(PrimitiveType.Cylinder), Ui.Hex("#5DBB63"), pos + new Vector3(0, .15f, 0), new Vector3(.05f, .15f, .05f), default, .2f, 0, false);
-            Ball(p, c, pos + new Vector3(0, .34f, 0), .22f, .5f);
-            Ball(p, Ui.Hex("#FFE066"), pos + new Vector3(0, .36f, 0), .1f, .5f);
+            Models.FitLength(Models.Pick(flowers, pos), Decor(p), pos, .65f, pos.x * 91 % 360, false, .01f);
         }
 
         public static void Cloud(Transform p, Vector3 pos, float s)
         {
-            var t = new GameObject("cloud").transform; t.SetParent(p, false); t.localPosition = pos;
-            var c = Color.white;
-            foreach (var (x, y, d) in new[] { (0f, 0f, 1.4f), (.9f, -.1f, 1f), (-.9f, -.15f, 1.05f), (.3f, .4f, 1f) })
-            {
-                var b = Ball(t, c, new Vector3(x * s, y * s, 0), d * s, .05f);
-                b.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
-            }
+            var t = Models.FitLength(Models.Pick(clouds, pos), p, pos, s * 3.2f, pos.x * 13 % 360);
+            foreach (var r in t.GetComponentsInChildren<Renderer>()) { r.shadowCastingMode = ShadowCastingMode.Off; r.receiveShadows = false; }
+            Models.Tint(t, Color.white, .25f);
         }
 
         /// Sky, sun, soft ambient light, gentle fog: the warm look shared by the three worlds.
         public static Light Environment(Color sky, Color horizon, Color ground, Color fog, float fogStart, float fogEnd, Vector3 sun)
         {
-            skyBase ??= Resources.Load<Material>("Materials/Sky");
-            var sm = new Material(skyBase);
-            sm.SetColor("_SkyTint", sky);
-            sm.SetColor("_GroundColor", ground);
-            RenderSettings.skybox = sm;
-            RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = Color.Lerp(sky, Color.white, .35f);
-            RenderSettings.ambientEquatorColor = horizon;
-            RenderSettings.ambientGroundColor = ground;
+            // one Poly Haven sky for every world: it lights the scene (ambient) and shows in every glossy surface
+            skyBase ??= Resources.Load<Material>("Materials/SkyHDRI");
+            RenderSettings.skybox = skyBase;
+            RenderSettings.ambientMode = AmbientMode.Skybox;
+            RenderSettings.ambientIntensity = .82f;
+            RenderSettings.defaultReflectionMode = DefaultReflectionMode.Skybox;
+            RenderSettings.reflectionIntensity = 1f;
+            DynamicGI.UpdateEnvironment();
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
-            RenderSettings.fogColor = fog;
-            RenderSettings.fogStartDistance = fogStart;
-            RenderSettings.fogEndDistance = fogEnd;
+            RenderSettings.fogColor = Ui.Hex("#BFDDF5");
+            RenderSettings.fogStartDistance = fogStart * 2.2f;
+            RenderSettings.fogEndDistance = fogEnd * 2.6f;
             var lgo = new GameObject("Sun");
             var l = lgo.AddComponent<Light>();
             l.type = LightType.Directional;
-            l.color = Ui.Hex("#FFF1D6");
-            l.intensity = 1.25f;
-            l.shadows = LightShadows.Soft;
-            l.shadowStrength = .55f;
+            l.color = Ui.Hex("#FFE7C4");
+            l.intensity = 1.3f;
+            l.shadows = Quality.High ? LightShadows.Soft : LightShadows.Hard;
+            l.shadowStrength = .62f;
+            l.shadowBias = .04f; l.shadowNormalBias = .3f;
+            l.cullingMask = ~(1 << MirrorPad.Layer);
             lgo.transform.rotation = Quaternion.Euler(sun);
+            RenderSettings.sun = l;
             return l;
+        }
+
+        /// A reflection probe rendered once, so the glossy toys reflect their own world.
+        public static void Probe(Transform world, Vector3 center)
+        {
+            var go = new GameObject("ReflectionProbe");
+            go.transform.SetParent(world, false);
+            go.transform.position = center;
+            var p = go.AddComponent<ReflectionProbe>();
+            p.mode = ReflectionProbeMode.Realtime;
+            p.refreshMode = ReflectionProbeRefreshMode.ViaScripting;
+            p.timeSlicingMode = ReflectionProbeTimeSlicingMode.AllFacesAtOnce;
+            p.size = new Vector3(400, 120, 400);
+            p.resolution = 128;
+            p.hdr = true;
+            p.cullingMask = ~(1 << MirrorPad.Layer);
+            p.RenderProbe();
         }
 
         public static Camera WorldCamera(Transform parent, float fov = 55)
@@ -317,9 +336,11 @@ namespace Alufei
             c.fieldOfView = fov;
             c.nearClipPlane = .1f; c.farClipPlane = 260;
             c.clearFlags = CameraClearFlags.Skybox;
+            c.cullingMask = ~(1 << MirrorPad.Layer);
             c.depth = 0;
             var d = go.AddComponent<UniversalAdditionalCameraData>();
             d.renderPostProcessing = true;
+            d.requiresDepthTexture = true;
             d.antialiasing = AntialiasingMode.None;
             return c;
         }

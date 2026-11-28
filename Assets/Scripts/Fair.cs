@@ -73,7 +73,7 @@ namespace Alufei
 
         void Scenery()
         {
-            Toy.Part(transform, Toy.Prim(PrimitiveType.Cylinder), Ui.Hex("#F4DDB0"), new Vector3(0, -.05f, 0), new Vector3(160, .05f, 160), default, .05f);
+            Ground.Disc(transform, new Vector3(0, -.05f, 0), 170, Ground.Make(Ui.Hex("#E2BE84"), Ui.Hex("#EED3A2"), 34, .25f));
             var rnd = new System.Random(30 + Stage);
             for (int i = 0; i < 30; i++)
                 Toy.Ball(transform, Ui.Hex("#9ED98A"), new Vector3((float)rnd.NextDouble() * 140 - 70, -.1f, (float)rnd.NextDouble() * 140 - 70), new Vector3(7, .25f, 5), .05f)
@@ -89,6 +89,26 @@ namespace Alufei
             }
             FerrisWheel(new Vector3(30, 0, 48));
             FerrisWheel(new Vector3(-40, 0, -30));
+            Carousel(Stage == 6 ? new Vector3(-17, 0, 30) : new Vector3(-19, 0, 15));
+            // Kenney stalls, benches and lanterns between the striped stalls
+            string[] kstalls = { "fair/stall-food", "fair/stall-drinks", "town/stall-red", "fair/stall-information", "town/stall-green" };
+            for (int i = 0; i < 10; i++)
+            {
+                float a = (i + .5f) * Mathf.PI * 2 / 10 + .2f;
+                var p = new Vector3(Mathf.Sin(a), 0, Mathf.Cos(a)) * (Stage == 6 ? 31 : 28);
+                if (Stage == 6 && Mathf.Abs(p.x) < 7) continue;
+                Models.Fit(kstalls[i % kstalls.Length], Toy.Decor(transform), p, 4.2f, a * Mathf.Rad2Deg + 180, true, .02f);
+                var bp = new Vector3(Mathf.Sin(a + .14f), 0, Mathf.Cos(a + .14f)) * (Stage == 6 ? 24 : 20);
+                if (Stage == 6 && Mathf.Abs(bp.x) < 6) continue;
+                Models.FitLength(i % 2 == 0 ? "fair/bench" : "fair/trash", Toy.Decor(transform), bp, i % 2 == 0 ? 2.2f : .9f, a * Mathf.Rad2Deg + 180, true, .015f);
+                var lp = new Vector3(Mathf.Sin(a - .14f), 0, Mathf.Cos(a - .14f)) * (Stage == 6 ? 24 : 20);
+                if (!(Stage == 6 && Mathf.Abs(lp.x) < 6))
+                {
+                    Models.Fit("town/lantern", Toy.Decor(transform), lp, 3.2f, a * Mathf.Rad2Deg, true, .015f);
+                    Fx3D.Glow(transform, lp + Vector3.up * 2.9f, 2.2f, Ui.Hex("#FFD27A").A(.7f));
+                }
+            }
+            Models.FitLength("fair/park-entrance", Toy.Decor(transform), new Vector3(0, 0, -12), 12, 0);
             for (int i = 0; i < 36; i++)
             {
                 float a = (float)rnd.NextDouble() * Mathf.PI * 2, r = 34 + (float)rnd.NextDouble() * 30;
@@ -106,7 +126,8 @@ namespace Alufei
                 {
                     float t = f / 12f;
                     var fp = Vector3.Lerp(p0, p1, t) + Vector3.up * (5.6f - Mathf.Sin(t * Mathf.PI) * 1.2f);
-                    var flag = Toy.Part(transform, Toy.Cone(), colors[f % colors.Length], fp, new Vector3(.5f, -.7f, .1f), new Vector3(0, Mathf.Atan2(p1.x - p0.x, p1.z - p0.z) * Mathf.Rad2Deg + 90, 0), .3f, 0, false);
+                    var flag = Toy.Part(transform, Toy.Cone(), colors[f % colors.Length], fp, new Vector3(.5f, -.7f, .1f), new Vector3(0, Mathf.Atan2(p1.x - p0.x, p1.z - p0.z) * Mathf.Rad2Deg + 90, 0), .5f, 0, false);
+                    Toy.Part(transform, Toy.Prim(PrimitiveType.Sphere), f % 2 == 0 ? Ui.Hex("#FFE9A8") : Ui.Hex("#FFB8D8"), fp + Vector3.up * .32f, Vector3.one * .16f, default, .8f, 2.2f, false);
                 }
             }
         }
@@ -124,6 +145,42 @@ namespace Alufei
             Toy.Ball(t, colors[(int)(Mathf.Abs(facing) / 30) % colors.Length], new Vector3(-1.2f, 1.6f, 0), .5f, .7f);
             Toy.Ball(t, colors[((int)(Mathf.Abs(facing) / 30) + 2) % colors.Length], new Vector3(1.1f, 1.55f, .1f), .45f, .7f);
         }
+
+        /// A carousel turning slowly: a striped canopy, golden poles and ponies going up and down.
+        void Carousel(Vector3 p)
+        {
+            var t = new GameObject("carousel").transform; t.SetParent(transform, false); t.position = p;
+            Toy.Part(t, Toy.Prim(PrimitiveType.Cylinder), Ui.Hex("#FFF2DD"), new Vector3(0, .25f, 0), new Vector3(9, .25f, 9), default, .6f);
+            Toy.Part(t, Toy.Prim(PrimitiveType.Cylinder), Ui.Hex("#FF8FB8"), new Vector3(0, .55f, 0), new Vector3(8.4f, .08f, 8.4f), default, .6f);
+            var turn = new GameObject("turn").transform; turn.SetParent(t, false);
+            Toy.Part(turn, Toy.Prim(PrimitiveType.Cylinder), Ui.Hex("#FFD23F"), new Vector3(0, 2.6f, 0), new Vector3(.6f, 2.2f, .6f), default, .85f);
+            for (int i = 0; i < 12; i++)
+            {
+                float a = i * Mathf.PI * 2 / 12;
+                var wedge = Toy.Part(turn, Toy.Cone(), i % 2 == 0 ? Ui.Hex("#FF5D73") : Color.white, new Vector3(Mathf.Sin(a) * 2.2f, 4.7f, Mathf.Cos(a) * 2.2f), new Vector3(3.2f, 1.6f, 2.4f), new Vector3(0, a * Mathf.Rad2Deg, 0), .6f);
+                Toy.Part(turn, Toy.Prim(PrimitiveType.Sphere), Ui.Hex("#FFE9A8"), new Vector3(Mathf.Sin(a) * 4.4f, 4.6f, Mathf.Cos(a) * 4.4f), Vector3.one * .25f, default, .8f, 2.5f, false);
+            }
+            Toy.Ball(turn, Ui.Hex("#FFD23F"), new Vector3(0, 6.4f, 0), .7f, .85f);
+            var ponies = new List<Transform>();
+            for (int i = 0; i < 6; i++)
+            {
+                float a = i * Mathf.PI * 2 / 6;
+                var pos = new Vector3(Mathf.Sin(a) * 3.1f, 0, Mathf.Cos(a) * 3.1f);
+                Toy.Part(turn, Toy.Prim(PrimitiveType.Cylinder), Ui.Hex("#FFD23F"), pos + Vector3.up * 2.6f, new Vector3(.12f, 2.1f, .12f), default, .9f);
+                var pony = new GameObject("pony").transform; pony.SetParent(turn, false); pony.localPosition = pos + Vector3.up * 1.8f;
+                pony.localRotation = Quaternion.Euler(0, a * Mathf.Rad2Deg + 90, 0);
+                var col = colors[i % colors.Length];
+                Toy.Block(pony, col, Vector3.zero, new Vector3(.5f, .55f, 1.2f), 0, .25f);
+                Toy.Block(pony, col, new Vector3(0, .45f, .55f), new Vector3(.4f, .6f, .45f), 0, .2f);
+                Toy.Block(pony, Color.white, new Vector3(0, .5f, .25f), new Vector3(.12f, .5f, .3f), 0, .05f);
+                ponies.Add(pony);
+            }
+            var c = turn.gameObject.AddComponent<CarouselTurn>();
+            c.ponies = ponies.ToArray();
+            circlesFair.Add((p, 5));
+        }
+
+        readonly List<(Vector3 c, float r)> circlesFair = new List<(Vector3, float)>();
 
         void FerrisWheel(Vector3 p)
         {
@@ -181,10 +238,10 @@ namespace Alufei
             t.SetParent(transform, false);
             t.position = at;
             var c = colors[Random.Range(0, colors.Length)];
-            Toy.Part(t, Toy.Prim(PrimitiveType.Sphere), c, Vector3.zero, new Vector3(radius * 2, radius * 2.3f, radius * 2), default, .85f);
-            Toy.Part(t, Toy.Cone(), Color.Lerp(c, Color.black, .15f), new Vector3(0, -radius * 1.15f - .12f, 0), new Vector3(.3f, .22f, .3f), default, .6f, 0, false);
-            Toy.Part(t, Toy.Prim(PrimitiveType.Cylinder), Ui.Hex("#F3F4F6"), new Vector3(0, -radius * 1.15f - .9f, 0), new Vector3(.03f, .75f, .03f), default, .2f, 0, false);
-            Toy.Ball(t, Color.white, new Vector3(-radius * .35f, radius * .55f, -radius * .55f), radius * .35f, .9f).GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            var skin = Toy.Part(t, Toy.Prim(PrimitiveType.Sphere), c, Vector3.zero, new Vector3(radius * 2, radius * 2.3f, radius * 2), default, .93f, .12f);
+            skin.name = "skin";
+            Toy.Part(t, Toy.Cone(), Color.Lerp(c, Color.black, .15f), new Vector3(0, -radius * 1.15f - .12f, 0), new Vector3(.3f, .22f, .3f), default, .7f, 0, false);
+            BalloonString.Make(t, radius);
             var drift = Stage == 6 ? new Vector3(Random.value < .5f ? -1.2f : 1.2f, 0, 0) : Stage == 7 ? Random.insideUnitSphere * .8f : Vector3.zero;
             balloons.Add(new Balloon { t = t, basePos = at, drift = drift, r = radius, phase = Random.value * 6 });
             Ui.Tween(.5f, k => { if (t != null) t.localScale = Vector3.one * Ui.Back(k); }, null, false);
@@ -193,6 +250,8 @@ namespace Alufei
         void Pop(Balloon b)
         {
             Fx3D.Burst(b.t.position, null, 70, 6, .2f);
+            Fx3D.Burst(b.t.position, Color.white, 18, 3.5f, .3f);
+            for (int i = 0; i < 6; i++) Fx3D.Puff(b.t.position + Random.insideUnitSphere * b.r);
             Sound.Play("pop", 1, Random.Range(.9f, 1.15f));
             Destroy(b.t.gameObject);
             balloons.Remove(b);
@@ -233,7 +292,9 @@ namespace Alufei
                 if (Stage == 6 && Mathf.Abs(b.basePos.x) > 10) b.drift.x = -b.drift.x;
                 if (Stage == 7 && (b.basePos - pos).magnitude > 16) b.drift = -b.drift;
                 b.t.position = b.basePos + new Vector3(Mathf.Sin(t * .7f + b.phase) * amt, Mathf.Sin(t * 1.1f + b.phase) * .25f, 0);
-                b.t.rotation = Quaternion.Euler(0, 0, Mathf.Sin(t + b.phase) * 6);
+                b.t.rotation = Quaternion.Euler(Mathf.Sin(t * 1.3f + b.phase * 2) * 7, 0, Mathf.Sin(t + b.phase) * 9);
+                var sk = b.t.Find("skin");
+                if (sk != null) sk.localScale = new Vector3(b.r * 2 * (1 + .03f * Mathf.Sin(t * 3 + b.phase)), b.r * 2.3f * (1 - .03f * Mathf.Sin(t * 3 + b.phase)), b.r * 2);
             }
             if (Stage == 6) foreach (var b in balloons.ToArray()) if (b.basePos.z < pos.z - 2) { Destroy(b.t.gameObject); balloons.Remove(b); spawned--; Spawn(); }
 
@@ -331,6 +392,20 @@ namespace Alufei
             if (onTarget && !autoPop) { p.r2 = shotLast ? 0 : 1; shotLast = !shotLast; }
             else shotLast = false;
             return p;
+        }
+    }
+
+    public class CarouselTurn : MonoBehaviour
+    {
+        public Transform[] ponies;
+        void Update()
+        {
+            transform.Rotate(0, 18 * Time.deltaTime, 0);
+            for (int i = 0; i < ponies.Length; i++)
+            {
+                var p = ponies[i].localPosition;
+                ponies[i].localPosition = new Vector3(p.x, 1.8f + Mathf.Sin(Time.time * 2 + i * 1.1f) * .35f, p.z);
+            }
         }
     }
 

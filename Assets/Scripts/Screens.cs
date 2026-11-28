@@ -155,8 +155,7 @@ namespace Alufei
                 b.face = face.rectTransform;
                 float ring = w * .68f;
                 Ui.Img(face.transform, "disc", Ui.Hex("#EFE3D0"), new Vector2(0, h * .1f), Vector2.one * ring);
-                var fill = Ui.Ring(face.transform, new Vector2(0, h * .1f), ring, Ui.Hex("#FFB547"), Ui.Hex("#FFB547").A(.18f));
-                fill.fillAmount = Mathf.Max(.04f, ps[i].TotalStars / 72f);
+                Ui.AnimatedRing(face.transform, new Vector2(0, h * .1f), ring, Ui.Hex("#FFB547"), Ui.Hex("#FFB547").A(.18f), Mathf.Max(.04f, ps[i].TotalStars / 72f), .3f + .1f * i);
                 Ui.Img(face.transform, Kit.Avatar(ps[i].avatar), Color.white, new Vector2(0, h * .1f), Vector2.one * ring * .82f);
                 for (int s = -1; s <= 1; s++)
                     Ui.Img(face.transform, "star_gold", Color.white, new Vector2(s * ring * .3f, h * .1f - ring * .42f + (s == 0 ? -8 : 6)), Vector2.one * (s == 0 ? 64 : 46));
@@ -552,8 +551,7 @@ namespace Alufei
             // progress ring
             var ringAt = new Vector2(-size.x / 2 + 92, 10);
             Ui.Img(card, "disc", Color.black.A(.15f), ringAt, new Vector2(140, 140));
-            var ring = Ui.Ring(card, ringAt, 140, Color.white, Color.white.A(.25f));
-            ring.fillAmount = done / 8f;
+            Ui.AnimatedRing(card, ringAt, 140, Color.white, Color.white.A(.25f), done / 8f, .35f + .1f * t);
             Ui.Text(card, done + "/8", 44, Color.white, ringAt + new Vector2(0, 2), new Vector2(120, 60));
             if (!open)
             {
@@ -602,8 +600,7 @@ namespace Alufei
             Kit.Title(safe, "האלבום שלי", 1, 110);
             Kit.Corner(safe, "ic_back", 0, Back, 120);
             var p = Save.Player;
-            var ring = Ui.Ring(r, new Vector2(0, 370), 150, Ui.Gold, Ui.Gold.A(.2f));
-            ring.fillAmount = p.Stickers / 24f;
+            Ui.AnimatedRing(r, new Vector2(0, 370), 150, Ui.Gold, Ui.Gold.A(.2f), p.Stickers / 24f);
             Ui.Text(r, p.Stickers + "/24", 46, Ui.Cream, new Vector2(0, 374), new Vector2(140, 60));
             Ui.Text(r, "מדבקות", 40, Ui.Cream.A(.8f), new Vector2(0, 270), new Vector2(300, 60), TextAlignmentOptions.Center, false);
             for (int t = 0; t < 3; t++)
@@ -673,12 +670,44 @@ namespace Alufei
             conf.rain = 5;
             conf.Burst(new Vector2(0, -200), 120, 1300);
             var safe = Kit.Safe(r);
+            var fly = Ui.Fill(Ui.Node(r, "fly"));
             for (int i = 0; i < 3; i++)
             {
                 bool on = i < stars;
-                var st = Ui.Img(r, on ? "star_gold" : "star_white", on ? Color.white : Color.white.A(.15f), new Vector2((1 - i) * 140, 405 + (i == 1 ? 20 : 0)), Vector2.one * (i == 1 ? 140 : 112));
-                Ui.PopIn(st.transform, .3f + .35f * (2 - i), .5f);
-                if (on) { float d = .3f + .35f * (2 - i); Ui.Tween(d, _ => { }, () => Sound.Play("star", 1, 1 + .12f * (2 - i))); }
+                int k = i;
+                Vector2 home = new Vector2((k - 1) * 140, 405 + (k == 1 ? 20 : 0));
+                var st = Ui.Img(fly, on ? "star_gold" : "star_white", on ? Color.white : Color.white.A(.15f), home, Vector2.one * (k == 1 ? 140 : 112));
+                if (!on) { Ui.PopIn(st.transform, .3f); continue; }
+                // each star flies in from below with a spin, lands with a bounce, a chime and a burst of sparkles
+                var start = new Vector2((k - 1) * 520, -560);
+                st.rectTransform.anchoredPosition = start;
+                st.rectTransform.localScale = Vector3.zero;
+                float delay = .35f + .45f * k;
+                Ui.Tween(delay, _ => { }, () =>
+                {
+                    Sound.Play("whoosh", .6f, 1.2f + .1f * k);
+                    Ui.Tween(.55f, t =>
+                    {
+                        if (st == null) return;
+                        float e = Ui.EaseOut(t);
+                        st.rectTransform.anchoredPosition = Vector2.Lerp(start, home, e) + Vector2.up * Mathf.Sin(t * Mathf.PI) * 260;
+                        st.rectTransform.localRotation = Quaternion.Euler(0, 0, (1 - e) * 540);
+                        st.rectTransform.localScale = Vector3.one * Mathf.Lerp(.3f, 1, e);
+                    }, () =>
+                    {
+                        if (st == null) return;
+                        Sound.Play("star", 1, 1 + .12f * k);
+                        Ui.PopIn(st.transform, 0, .35f);
+                        for (int q = 0; q < 14; q++)
+                        {
+                            float a = q * Mathf.PI * 2 / 14;
+                            var sp = Ui.Img(fly, "sparkle", Ui.Gold, home, Vector2.one * 50);
+                            var go = sp.gameObject;
+                            var dir = new Vector2(Mathf.Cos(a), Mathf.Sin(a));
+                            Ui.Tween(.6f, u => { if (sp != null) { sp.rectTransform.anchoredPosition = home + dir * 170 * Ui.EaseOut(u); sp.color = Ui.Gold.A(1 - u); sp.rectTransform.localScale = Vector3.one * (1 - u * .6f); } }, () => Destroy(go));
+                        }
+                    });
+                });
             }
             var title = Ui.Text(r, Stages.Praise[0], 130, Ui.Cream, new Vector2(0, 268), new Vector2(1200, 160));
             Ui.PopIn(title.transform, .1f);
@@ -692,8 +721,28 @@ namespace Alufei
             var stImg = Ui.Img(card, AlbumScreen.Sticker(def.Id), Color.white, new Vector2(0, 36), new Vector2(250, 250));
             Ui.Img(card, "sparkle", Color.white, new Vector2(-115, 140), new Vector2(50, 50)).gameObject.AddComponent<Twinkle>();
             Ui.Text(card, newSticker ? "קיבלת מדבקה!" : "המדבקה באלבום!", 50, Ui.Ink, new Vector2(0, -135), new Vector2(320, 76));
-            card.localScale = new Vector3(0, 1, 1);
-            Ui.Tween(.8f, _ => { }, () => Ui.Tween(.5f, t => { if (card != null) card.localScale = new Vector3(Ui.Back(t), 1, 1); }, () => Sound.Play("sticker")));
+            // the sticker spins in, turning in 3D, and lands in place with a squash and a burst of confetti
+            card.localScale = Vector3.zero;
+            Ui.Tween(1.7f, _ => { }, () =>
+            {
+                Sound.Play("whoosh", .7f, .9f);
+                Ui.Tween(1.0f, t =>
+                {
+                    if (card == null) return;
+                    float e = Ui.EaseOut(t);
+                    card.localRotation = Quaternion.Euler(0, (1 - e) * 900, (1 - e) * -25);
+                    float sc = Mathf.Lerp(2.1f, 1, e);
+                    card.localScale = Vector3.one * sc;
+                    card.anchoredPosition = new Vector2(390, -20) + new Vector2(0, (1 - e) * 300);
+                }, () =>
+                {
+                    if (card == null) return;
+                    card.localRotation = Quaternion.identity;
+                    Sound.Play("sticker");
+                    conf.Burst(new Vector2(390, -20), 60, 900);
+                    Ui.Tween(.35f, t => { if (card != null) card.localScale = new Vector3(1 + .12f * Mathf.Sin(t * Mathf.PI), 1 - .12f * Mathf.Sin(t * Mathf.PI), 1); });
+                });
+            });
 
             var next = NextStage();
             float y = -385;
@@ -730,14 +779,18 @@ namespace Alufei
         {
             Open = true;
             Ui.Fill(Ui.Img(r, null, new Color(0, 0, 0, .65f), Vector2.zero, Vector2.zero, true).rectTransform);
-            var card = Ui.ShadowCard(r, Vector2.zero, new Vector2(760, 700), Ui.Navy2);
-            Ui.Img(card.transform, "card_outline", Color.white.A(.15f), Vector2.zero, new Vector2(760, 700));
-            Ui.Icon(card.transform, "ic_pause", Ui.Cream, new Vector2(0, 250), 110);
-            layer.first = Ui.Button(card.transform, "להמשיך", Ui.Green, new Vector2(0, 90), new Vector2(560, 130), Back, "ic_play", 60);
-            Ui.Button(card.transform, "להתחיל מחדש", Ui.Hex("#FF9A2E"), new Vector2(0, -70), new Vector2(560, 130), () => { Close(); play.Restart(); }, "ic_restart", 56);
-            Ui.Button(card.transform, "למפה", Ui.Purple, new Vector2(0, -230), new Vector2(560, 130), () => { Close(); App.I.Show<MapScreen>(); }, "ic_map", 60);
+            var card = Ui.ShadowCard(r, Vector2.zero, new Vector2(760, 860), Ui.Navy2);
+            Ui.Img(card.transform, "card_outline", Color.white.A(.15f), Vector2.zero, new Vector2(760, 860));
+            Ui.Icon(card.transform, "ic_pause", Ui.Cream, new Vector2(0, 330), 100);
+            layer.first = Ui.Button(card.transform, "להמשיך", Ui.Green, new Vector2(0, 175), new Vector2(560, 125), Back, "ic_play", 60);
+            Ui.Button(card.transform, "להתחיל מחדש", Ui.Hex("#FF9A2E"), new Vector2(0, 25), new Vector2(560, 125), () => { Close(); play.Restart(); }, "ic_restart", 56);
+            Ui.Button(card.transform, "למפה", Ui.Purple, new Vector2(0, -125), new Vector2(560, 125), () => { Close(); App.I.Show<MapScreen>(); }, "ic_map", 60);
+            gfx = Ui.Button(card.transform, Gfx(), Ui.Navy3, new Vector2(0, -290), new Vector2(560, 110), () => { Quality.Toggle(); Ui.Set(gfx.GetComponentInChildren<TMPro.TextMeshProUGUI>(), Gfx()); }, "ic_gear", 46);
             Ui.PopIn(card.transform, 0, .3f);
         }
+
+        Btn gfx;
+        static string Gfx() => Quality.High ? "גרפיקה: גבוהה" : "גרפיקה: רגילה";
 
         void Update() { if (Pad.OptionsDown && layer.enabled) Back(); }
 

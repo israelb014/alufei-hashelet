@@ -16,6 +16,8 @@ namespace Alufei
         readonly StringBuilder report = new StringBuilder();
         bool failed;
         string shots;
+        bool quick;
+        static readonly int[] quickStages = { 0, 4, 10, 13, 18, 22 };
 
         public static void StageDone(StageDef def, int stars) { finished = def.Id; finishedStars = stars; }
 
@@ -26,6 +28,10 @@ namespace Alufei
             int k = Array.IndexOf(args, "-shots");
             if (k >= 0 && k + 1 < args.Length) shots = args[k + 1];
             if (shots != null) Directory.CreateDirectory(shots);
+            quick = Array.IndexOf(args, "-quick") >= 0;
+#if UNITY_ANDROID && !UNITY_EDITOR
+            quick = true;
+#endif
             Pad.Virtual = new PadState();
             Pad.VirtualConnected = true;
             StartCoroutine(Run());
@@ -66,7 +72,9 @@ namespace Alufei
             // every stage, played by the bot, with a disconnect in the middle of one
             for (int id = 0; id < Stages.Count; id++)
             {
+                if (quick && Array.IndexOf(quickStages, id) < 0) continue;
                 var def = Stages.All[id];
+                float fpsSum = 0; int fpsN = 0;
                 finished = -1;
                 var play = App.I.Show<PlayScreen>(s => { s.def = def; s.Bot = true; });
                 App.Speed = 3;
@@ -75,8 +83,9 @@ namespace Alufei
                 while (finished != id && t < 300)
                 {
                     t += Time.deltaTime;
+                    if (t > 2) { fpsSum += Time.unscaledDeltaTime; fpsN++; }
                     if (!shot && t > shotAt) { shot = true; App.Speed = 1; yield return Wait(.6f); yield return Shot("05_stage_" + def.track + "_" + (def.index + 1)); App.Speed = 3; }
-                    if (id == 3 && !unplugged && t > 6)
+                    if (id == (quick ? 4 : 3) && !unplugged && t > 6)
                     {
                         unplugged = true;
                         Pad.VirtualConnected = false;
@@ -93,7 +102,7 @@ namespace Alufei
                 }
                 App.Speed = 1;
                 bool ok = finished == id;
-                Log("stage " + (def.track + 1) + "-" + (def.index + 1) + " " + (ok ? "OK" : "FAILED") + " time=" + t.ToString("0.0") + "s stars=" + finishedStars + " goal=" + def.goal);
+                Log("stage " + (def.track + 1) + "-" + (def.index + 1) + " " + (ok ? "OK" : "FAILED") + " time=" + t.ToString("0.0") + "s stars=" + finishedStars + " goal=" + def.goal + " fps=" + (fpsN > 0 ? (fpsN / fpsSum).ToString("0.0") : "-") + " quality=" + (Quality.High ? "high" : "normal"));
                 if (!ok) failed = true;
             }
             Pad.Virtual = new PadState();

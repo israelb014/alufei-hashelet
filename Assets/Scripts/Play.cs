@@ -75,6 +75,9 @@ namespace Alufei
             world.cam = Toy.WorldCamera(null);
             world.cam.transform.SetParent(worldGo.transform, false);
             world.Build();
+            Toy.Probe(worldGo.transform, world.cam.transform.position + Vector3.up * 2);
+            var decor = worldGo.transform.Find("decor");
+            if (decor != null) StaticBatchingUtility.Combine(decor.gameObject);
 
             pad = MirrorPad.Make(r, Vector2.zero, .5f);
             pad.accent = Stages.TrackColors[def.track];
@@ -132,7 +135,15 @@ namespace Alufei
                     if (world.done % 3 == 0 && world.done < def.goal && Time.unscaledTime - praiseAt > 4)
                     { praiseAt = Time.unscaledTime; Voice.Say(Stages.Praise[Random.Range(0, Stages.Praise.Length)]); }
                 }
-                if (world.complete) { endAt = Time.unscaledTime; Voice.Say(Stages.Praise[2]); Sound.Play("success"); }
+                if (world.complete)
+                {
+                    endAt = Time.unscaledTime; Voice.Say(Stages.Praise[2]); Sound.Play("success");
+                    // celebration only: fireworks and a small camera shake (never during play)
+                    shakeBase = world.cam.transform.position;
+                    var f = world.cam.transform;
+                    for (int i = 0; i < 5; i++) Fx3D.Burst(f.position + f.forward * 9 + f.right * Random.Range(-5f, 5f) + f.up * Random.Range(1f, 4f), null, 70, 7, .22f);
+                    Sound.Play("confetti");
+                }
             }
             ring.fillAmount = Mathf.Lerp(ring.fillAmount, Mathf.Clamp01(world.done / (float)def.goal), 1 - Mathf.Exp(-Time.unscaledDeltaTime * 8));
             counter.text = Mathf.Min(world.done, def.goal) + "/" + def.goal;
@@ -208,6 +219,16 @@ namespace Alufei
             instrCard.rectTransform.sizeDelta = box + new Vector2(60, 30);
             instrCard.color = Ui.Navy.A(.78f * (1 - split));
             ((RectTransform)counter.transform.parent).anchorMin = ((RectTransform)counter.transform.parent).anchorMax = new Vector2(Mathf.Lerp(.5f, .75f, split), 1);
+        }
+
+        Vector3 shakeBase;
+        void LateUpdate()
+        {
+            if (world == null || endAt < 0) return;
+            float t = Time.unscaledTime - endAt;
+            if (t > .6f) { world.cam.transform.position = shakeBase; return; }
+            float k = (1 - t / .6f) * .09f;
+            world.cam.transform.position = shakeBase + new Vector3(Mathf.Sin(t * 61) * k, Mathf.Sin(t * 47 + 1) * k, 0);
         }
 
         void Pointers(PadState p)

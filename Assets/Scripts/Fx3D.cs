@@ -5,29 +5,43 @@ namespace Alufei
     /// Confetti and sparkles in the 3D worlds, from one shared particle system, plus camera-facing glows.
     public static class Fx3D
     {
-        static ParticleSystem ps;
+        static ParticleSystem ps, soft;
         static Material glowMat;
 
-        static ParticleSystem Ps()
+        static ParticleSystem Ps(bool puffs = false)
         {
-            if (ps != null) return ps;
-            var go = new GameObject("fx3d");
-            ps = go.AddComponent<ParticleSystem>();
-            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-            var main = ps.main;
+            if (!puffs && Fx3D.ps != null) return Fx3D.ps;
+            if (puffs && soft != null) return soft;
+            var go = new GameObject(puffs ? "fx3dSoft" : "fx3d");
+            var sys = go.AddComponent<ParticleSystem>();
+            if (puffs) soft = sys; else Fx3D.ps = sys;
+            sys.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var main = sys.main;
             main.loop = false; main.playOnAwake = false;
             main.startLifetime = 1.4f; main.gravityModifier = .8f;
             main.simulationSpace = ParticleSystemSimulationSpace.World;
             main.maxParticles = 1500;
-            var em = ps.emission; em.enabled = false;
-            var shape = ps.shape; shape.enabled = false;
-            var rot = ps.rotationOverLifetime; rot.enabled = true; rot.z = new ParticleSystem.MinMaxCurve(-6, 6);
-            var col = ps.sizeOverLifetime; col.enabled = true;
+            var em = sys.emission; em.enabled = false;
+            var shape = sys.shape; shape.enabled = false;
+            var rot = sys.rotationOverLifetime; rot.enabled = true; rot.z = new ParticleSystem.MinMaxCurve(-6, 6);
+            var col = sys.sizeOverLifetime; col.enabled = true;
             col.size = new ParticleSystem.MinMaxCurve(1, new AnimationCurve(new Keyframe(0, 1), new Keyframe(.8f, 1), new Keyframe(1, 0)));
             var r = go.GetComponent<ParticleSystemRenderer>();
             r.sharedMaterial = Resources.Load<Material>("Materials/Particle");
+            if (puffs)
+            {
+                var m = new Material(r.sharedMaterial);
+                m.SetTexture("_BaseMap", Resources.Load<Texture2D>("Art/glow"));
+                r.sharedMaterial = m;
+                main.gravityModifier = -.05f;
+                rot.enabled = false;
+                col.size = new ParticleSystem.MinMaxCurve(1, new AnimationCurve(new Keyframe(0, .5f), new Keyframe(1, 1.6f)));
+                var fade = sys.colorOverLifetime; fade.enabled = true;
+                var gr = new Gradient(); gr.SetKeys(new[] { new GradientColorKey(Color.white, 0), new GradientColorKey(Color.white, 1) }, new[] { new GradientAlphaKey(1, 0), new GradientAlphaKey(0, 1) });
+                fade.color = gr;
+            }
             r.renderMode = ParticleSystemRenderMode.Billboard;
-            return ps;
+            return sys;
         }
 
         static readonly Color[] party = { Ui.Hex("#F43F5E"), Ui.Hex("#FACC15"), Ui.Hex("#22C55E"), Ui.Hex("#3B82F6"), Ui.Hex("#A855F7"), Ui.Hex("#FB923C") };
@@ -49,7 +63,24 @@ namespace Alufei
             }
         }
 
-        public static void Clear() { if (ps != null) Object.Destroy(ps.gameObject); ps = null; }
+        /// A soft puff of dust that drifts up and fades.
+        public static void Puff(Vector3 at)
+        {
+            var p = Ps(true);
+            if (!p.isPlaying) p.Play();
+            var e = new ParticleSystem.EmitParams();
+            for (int i = 0; i < 3; i++)
+            {
+                e.position = at + Random.insideUnitSphere * .2f;
+                e.velocity = new Vector3(Random.Range(-.6f, .6f), Random.Range(1.8f, 2.6f), Random.Range(-.6f, .6f));
+                e.startColor = new Color(.96f, .9f, .78f, .75f);
+                e.startSize = Random.Range(.35f, .6f);
+                e.startLifetime = Random.Range(.6f, .9f);
+                p.Emit(e, 1);
+            }
+        }
+
+        public static void Clear() { if (ps != null) Object.Destroy(ps.gameObject); ps = null; if (soft != null) Object.Destroy(soft.gameObject); soft = null; }
 
         /// A soft glow quad that always faces the camera.
         public static Transform Glow(Transform parent, Vector3 pos, float size, Color c)

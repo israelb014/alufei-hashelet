@@ -40,6 +40,7 @@ namespace Alufei
         public List<Profile> profiles = new List<Profile>();
         public int last = -1;
         public float music = .45f, sfx = 1f;
+        public bool graphicsHigh = true;
 
         public static Save Data;
         public static string Folder;   // tests point this somewhere else, so they never touch the real save

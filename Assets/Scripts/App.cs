@@ -44,7 +44,7 @@ namespace Alufei
             Screen.autorotateToPortrait = Screen.autorotateToPortraitUpsideDown = false;
             Screen.autorotateToLandscapeLeft = Screen.autorotateToLandscapeRight = true;
             Screen.orientation = ScreenOrientation.AutoRotation;
-            Testing = Environment.GetCommandLineArgs().Length > 0 && Array.IndexOf(Environment.GetCommandLineArgs(), "-selftest") >= 0;
+            Testing = Array.IndexOf(Environment.GetCommandLineArgs(), "-selftest") >= 0 || Native.IntentFlag("selftest");
             if (Testing) Save.Folder = Application.temporaryCachePath;
             Save.Load();
             Ui.LoadFonts();
@@ -167,6 +167,7 @@ namespace Alufei
         void Update()
         {
             Pad.Tick();
+            Quality.Tick();
             Sound.Tick(Native.Speaking);
             // the controller can disappear at any moment: pause and ask for it, resume when it is back
             if (!Pad.Connected && current != null && current.NeedsPad && !Updater.Open && !AddProfileCard.Open)

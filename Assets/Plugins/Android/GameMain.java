@@ -104,6 +104,11 @@ public class GameMain extends UnityPlayerGameActivity {
     }
 
     public static int lastKeyCode() { return lastKey; }
+
+    /** For the self-test on an emulator: adb shell am start -n ... --ez selftest true */
+    public static boolean intentFlag(String key) {
+        return self != null && self.getIntent() != null && self.getIntent().getBooleanExtra(key, false);
+    }
     public static String rawDeviceName() { return deviceName; }
 
     /** Names of connected controllers, empty when none: a gamepad that sends no input yet still counts. */
