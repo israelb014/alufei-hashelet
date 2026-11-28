@@ -573,48 +573,73 @@ def arrow_head(c, x, y, ang, size):
     c.close_path()
 
 
-def outlined(c, draw, col=(1, 1, 1, 1)):
-    """Thick white shape with a dark outline, so it reads on white plastic and on dark panels."""
-    draw(c, 30)
-    stroke(c, hexc('#1B2033'), 30)
-    draw(c, 18)
-    stroke(c, col, 18)
+def neon(c, draw, body=30):
+    """A thick glowing stroke: soft halo rings round a solid white body, and a faint dark edge so it still reads
+    on white plastic. The game tints the whole picture (the track colour)."""
+    for k in range(9, 0, -1):
+        draw(c)
+        stroke(c, (1, 1, 1, .045), body + k * 7)
+    draw(c)
+    stroke(c, hexc('#141A2C', .45), body + 6)
+    draw(c)
+    stroke(c, (1, 1, 1, 1), body)
+
+
+def neon_head(c, x, y, ang, size):
+    for k in range(9, 0, -1):
+        arrow_head(c, x, y, ang, size)
+        stroke(c, (1, 1, 1, .045), k * 7)
+    arrow_head(c, x, y, ang, size)
+    fill(c, (1, 1, 1, 1), True)
+    stroke(c, hexc('#141A2C', .45), 6)
+    arrow_head(c, x, y, ang, size)
+    fill(c, (1, 1, 1, 1))
 
 
 def draw_arrows():
-    # straight arrow pointing up
-    s, c = surf(160, 260)
-    def a_up(c, lw):
-        c.move_to(80, 230); c.line_to(80, 70)
-        c.set_line_width(lw)
-    c.set_line_cap(cairo.LINE_CAP_ROUND)
-    outlined(c, a_up)
-    arrow_head(c, 80, 26, -PI / 2, 66)
-    fill(c, hexc('#1B2033'), True); stroke(c, hexc('#1B2033'), 12)
-    arrow_head(c, 80, 34, -PI / 2, 54)
-    fill(c, (1, 1, 1, 1))
+    # thick glowing arrow pointing up
+    s, c = surf(200, 300)
+    def a_up(c):
+        c.new_path(); c.move_to(100, 262); c.line_to(100, 110)
+    neon(c, a_up, 36)
+    neon_head(c, 100, 52, -PI / 2, 74)
     save(s, 'arrow_up')
     # double horizontal arrow
-    s, c = surf(340, 150)
-    def a_h(c, lw):
-        c.move_to(80, 75); c.line_to(260, 75)
-    outlined(c, a_h)
-    for x, a in ((30, PI), (310, 0)):
-        arrow_head(c, x, 75, a, 62); fill(c, hexc('#1B2033'), True); stroke(c, hexc('#1B2033'), 12)
-        arrow_head(c, x + (6 if a == PI else -6), 75, a, 50); fill(c, (1, 1, 1, 1))
+    s, c = surf(400, 190)
+    def a_h(c):
+        c.new_path(); c.move_to(110, 95); c.line_to(290, 95)
+    neon(c, a_h, 34)
+    for x, a in ((54, PI), (346, 0)):
+        neon_head(c, x, 95, a, 66)
     save(s, 'arrow_lr')
     # circular arrow around a stick (two arcs with heads)
-    s, c = surf(300, 300)
-    def a_c(c, lw):
-        c.new_path(); c.arc(150, 150, 118, PI * .15, PI * .85)
-        c.new_sub_path(); c.arc(150, 150, 118, PI * 1.15, PI * 1.85)
-    outlined(c, a_c)
+    s, c = surf(340, 340)
+    def a_c(c):
+        c.new_path(); c.arc(170, 170, 128, PI * .15, PI * .85)
+        c.new_sub_path(); c.arc(170, 170, 128, PI * 1.15, PI * 1.85)
+    neon(c, a_c, 30)
     for a in (PI * .85, PI * 1.85):
-        x, y = 150 + 118 * math.cos(a), 150 + 118 * math.sin(a)
+        x, y = 170 + 128 * math.cos(a), 170 + 128 * math.sin(a)
         t = a + PI / 2
-        arrow_head(c, x + 10 * math.cos(t), y + 10 * math.sin(t), t, 54); fill(c, hexc('#1B2033'), True); stroke(c, hexc('#1B2033'), 10)
-        arrow_head(c, x + 10 * math.cos(t), y + 10 * math.sin(t), t, 42); fill(c, (1, 1, 1, 1))
+        neon_head(c, x + 12 * math.cos(t), y + 12 * math.sin(t), t, 54)
     save(s, 'arrow_round')
+    # the big hollow neon arrow at the screen edge (points up; turned in game)
+    s, c = surf(300, 400)
+    def outline_arrow(c):
+        c.new_path()
+        pts = [(150, 30), (270, 170), (198, 170), (198, 370), (102, 370), (102, 170), (30, 170)]
+        c.move_to(*pts[0])
+        for p in pts[1:]:
+            c.line_to(*p)
+        c.close_path()
+    outline_arrow(c)
+    fill(c, (1, 1, 1, .22))
+    for k in range(10, 0, -1):
+        outline_arrow(c)
+        stroke(c, (1, 1, 1, .05), 14 + k * 8)
+    outline_arrow(c)
+    stroke(c, (1, 1, 1, 1), 16)
+    save(s, 'arrow_neon')
 
 
 # ---------------------------------------------------------------- soft shapes
@@ -698,23 +723,48 @@ def draw_soft():
     c.set_source(lin(0, 0, 256, 0, [(0, (1, 1, 1, 0)), (.5, (1, 1, 1, 1)), (1, (1, 1, 1, 0))]))
     rrect(c, 0, 4, 256, 8, 4); c.fill()
     save(s, 'streak')
-    # crosshair ring for aiming
+    # crosshair: a cream ring with four ticks and a soft shadow, as in the aiming mockup
     s, c = surf(256, 256)
-    circle(c, 128, 128, 84)
-    stroke(c, hexc('#1B2033', .6), 22)
-    circle(c, 128, 128, 84)
-    stroke(c, (1, 1, 1, 1), 12)
+    for k in range(6, 0, -1):
+        circle(c, 128, 128, 80)
+        stroke(c, (0, 0, 0, .05), 14 + k * 6)
+    circle(c, 128, 128, 80)
+    stroke(c, hexc('#FFF4DF'), 14)
     for a in range(4):
         ang = a * PI / 2
-        c.move_to(128 + 60 * math.cos(ang), 128 + 60 * math.sin(ang))
-        c.line_to(128 + 116 * math.cos(ang), 128 + 116 * math.sin(ang))
-    stroke(c, hexc('#1B2033', .6), 20)
+        c.move_to(128 + 64 * math.cos(ang), 128 + 64 * math.sin(ang))
+        c.line_to(128 + 120 * math.cos(ang), 128 + 120 * math.sin(ang))
+    stroke(c, (0, 0, 0, .18), 22)
     for a in range(4):
         ang = a * PI / 2
-        c.move_to(128 + 60 * math.cos(ang), 128 + 60 * math.sin(ang))
-        c.line_to(128 + 116 * math.cos(ang), 128 + 116 * math.sin(ang))
-    stroke(c, (1, 1, 1, 1), 10)
+        c.move_to(128 + 64 * math.cos(ang), 128 + 64 * math.sin(ang))
+        c.line_to(128 + 120 * math.cos(ang), 128 + 120 * math.sin(ang))
+    stroke(c, hexc('#FFF4DF'), 12)
+    circle(c, 128, 128, 5)
+    fill(c, hexc('#FFF4DF'))
     save(s, 'crosshair')
+    # glossy highlight for round buttons: a bright crescent at the top
+    s, c = surf(256, 256)
+    circle(c, 128, 128, 120)
+    c.clip()
+    c.set_source(lin(0, 0, 0, 256, [(0, (1, 1, 1, .7)), (.45, (1, 1, 1, .08)), (.55, (1, 1, 1, 0)), (1, (0, 0, 0, .18))]))
+    c.paint()
+    c.reset_clip()
+    circle(c, 128, 128, 118)
+    c.set_source(lin(0, 0, 0, 256, [(0, (1, 1, 1, .8)), (.5, (1, 1, 1, .15)), (1, (1, 1, 1, .4))]))
+    c.set_line_width(5); c.stroke()
+    save(s, 'disc_shine')
+    # glass card: a soft vertical gradient, brighter at the top, for the tinted glass cards
+    s, c = surf(256, 256)
+    rrect(c, 0, 0, 256, 256, 64)
+    c.set_source(lin(0, 0, 0, 256, [(0, (1, 1, 1, .95)), (.5, (1, 1, 1, .78)), (1, (1, 1, 1, .9))]))
+    c.fill()
+    save(s, 'card_glass')
+    # a dark panel gradient for the gameplay instructions side
+    s, c = surf(64, 512)
+    c.set_source(lin(0, 0, 0, 512, [(0, hexc('#1A2138')), (.6, hexc('#0D1222')), (1, hexc('#090D18'))]))
+    c.paint()
+    save(s, 'panel_dark')
     # big radial navy glow for backgrounds
     s, c = surf(512, 512)
     c.set_source(rad(256, 256, 0, 256, [(0, hexc('#3B4F8F', .75)), (.5, hexc('#2A3A72', .35)), (1, hexc('#1A2450', 0))]))

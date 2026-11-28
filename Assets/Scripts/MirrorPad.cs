@@ -51,6 +51,7 @@ namespace Alufei
         readonly Dictionary<string, Transform> parts = new Dictionary<string, Transform>();
         readonly List<(Renderer r, Color baseColor, Part part, bool skin, bool light)> paint = new List<(Renderer, Color, Part, bool, bool)>();
         readonly Dictionary<Part, Image> halo = new Dictionary<Part, Image>();
+        readonly Dictionary<Part, Image> stickRing = new Dictionary<Part, Image>();
         readonly Dictionary<Transform, (Vector3 pos, Quaternion rot, Vector3 scale)> rest = new Dictionary<Transform, (Vector3, Quaternion, Vector3)>();
         readonly Dictionary<Transform, Vector3> tipLocal = new Dictionary<Transform, Vector3>();
         readonly Dictionary<string, float> swingSign = new Dictionary<string, float>();
@@ -118,6 +119,8 @@ namespace Alufei
                 halo[p] = g;
             }
             view = Ui.Node(root, "view", View.center, View.size).gameObject.AddComponent<RawImage>();
+            // a crisp glowing ring in the track colour round an active stick, drawn over the controller
+            foreach (Part p in new[] { Part.LS, Part.RS }) { var ring = Ui.Img(root, "halo_ring", Color.clear, Vector2.zero, new Vector2(230, 230)); stickRing[p] = ring; }
             view.raycastTarget = false;
 
             Lights();
@@ -158,9 +161,9 @@ namespace Alufei
             PlaceCamera();
             Resize(true);
 
-            arrowL = Ui.Img(root, "arrow_up", Color.white, Vector2.zero, new Vector2(160, 260));
+            arrowL = Ui.Img(root, "arrow_up", Color.white, Vector2.zero, new Vector2(180, 270));
             arrowR = Ui.Img(root, "arrow_round", Color.white, Vector2.zero, new Vector2(300, 300));
-            arrowTrig = Ui.Img(root, "arrow_up", Color.white, Vector2.zero, new Vector2(120, 200));
+            arrowTrig = Ui.Img(root, "arrow_up", Color.white, Vector2.zero, new Vector2(130, 195));
         }
 
         static void Lights()
@@ -180,8 +183,8 @@ namespace Alufei
                 return l;
             }
             // soft studio lighting: warm key from the upper left, cool fill, a rim from behind for the plastic edges
-            key = Make("PadKey", new Color(1f, .95f, .88f), .95f, new Vector3(50, 30, 0), true);
-            fill = Make("PadFill", new Color(.75f, .85f, 1f), .3f, new Vector3(20, -140, 0), false);
+            key = Make("PadKey", new Color(1f, .96f, .9f), 1.15f, new Vector3(50, 30, 0), true);
+            fill = Make("PadFill", new Color(.75f, .85f, 1f), .45f, new Vector3(20, -140, 0), false);
             rim = Make("PadRim", Color.white, .45f, new Vector3(-35, 0, 0), false);
         }
 
@@ -333,6 +336,7 @@ namespace Alufei
             Thumbs(now);
             Paint(s, pulse);
             Halos(s, pulse, dt);
+            Rings(pulse, dt);
             Arrows(now);
             Sparks(dt);
         }
@@ -493,7 +497,7 @@ namespace Alufei
                 else if (isGold) { c = Color.Lerp(c, Ui.Gold, .7f); e = Ui.Gold * (.35f + .3f * pulse); }
                 else if (on) { c = Color.Lerp(c, accent, .55f); e = accent * (.25f + .45f * pulse) * (.8f + .2f * boost); }
                 else if (used) { var pc = PressColor(part); c = Color.Lerp(c, pc, .85f); e = pc * 1.6f; }
-                else if (anyActive) c *= new Color(.6f, .61f, .65f, 1);
+                else if (anyActive) c *= new Color(.8f, .81f, .85f, 1);   // dimmed, but still glossy white plastic
                 if (used && on) { var pc = PressColor(part); c = Color.Lerp(c, pc, .85f); e = pc * 1.8f; }
                 mpb.Clear();
                 mpb.SetColor("_BaseColor", c);
@@ -522,6 +526,20 @@ namespace Alufei
                 else kv.Value.color = Color.Lerp(kv.Value.color, c.A(a), 1 - Mathf.Exp(-dt * 12));
                 if (kv.Value.color.a > .01f) kv.Value.rectTransform.anchoredPosition = PartPos(kv.Key);
                 kv.Value.rectTransform.localScale = Vector3.one * size * MinScreen(kv.Value.rectTransform.sizeDelta.x, 170);
+            }
+        }
+
+        void Rings(float pulse, float dt)
+        {
+            foreach (var kv in stickRing)
+            {
+                bool on = ((active & kv.Key) != 0 || (gold & kv.Key) != 0) && insets;
+                bool pressed = (held & kv.Key) != 0 && insets;
+                Color c = pressed ? PressColor(kv.Key) : (gold & kv.Key) != 0 ? Ui.Gold : accent;
+                kv.Value.color = Color.Lerp(kv.Value.color, on || pressed ? Color.Lerp(c, Color.white, .25f).A(.75f + .25f * pulse) : Color.clear, 1 - Mathf.Exp(-dt * 12));
+                if (kv.Value.color.a > .01f) kv.Value.rectTransform.anchoredPosition = PartPos(kv.Key);
+                kv.Value.rectTransform.localScale = Vector3.one * (1 + .06f * pulse * boost) * MinScreen(230, 110);
+                kv.Value.transform.SetAsLastSibling();
             }
         }
 
@@ -567,12 +585,12 @@ namespace Alufei
             arrowL.gameObject.SetActive(lh != Hint.None && !connectDemo);
             if (lh == Hint.LeftUp)
             {
-                arrowL.sprite = Ui.S("arrow_up"); arrowL.rectTransform.sizeDelta = new Vector2(160, 260);
+                arrowL.sprite = Ui.S("arrow_up"); arrowL.rectTransform.sizeDelta = new Vector2(180, 270);
                 arrowL.rectTransform.anchoredPosition = ls + new Vector2(0, 210 + bob);
             }
             else if (lh == Hint.LeftLR)
             {
-                arrowL.sprite = Ui.S("arrow_lr"); arrowL.rectTransform.sizeDelta = new Vector2(340, 150);
+                arrowL.sprite = Ui.S("arrow_lr"); arrowL.rectTransform.sizeDelta = new Vector2(380, 180);
                 arrowL.rectTransform.anchoredPosition = ls + new Vector2(Mathf.Sin(now * 3.5f) * 10, 170);
             }
             else if (lh == Hint.LeftAny)
@@ -586,7 +604,7 @@ namespace Alufei
             if (hintDir != Vector2.zero && !connectDemo)
             {
                 arrowL.gameObject.SetActive(true);
-                arrowL.sprite = Ui.S("arrow_up"); arrowL.rectTransform.sizeDelta = new Vector2(160, 260);
+                arrowL.sprite = Ui.S("arrow_up"); arrowL.rectTransform.sizeDelta = new Vector2(180, 270);
                 var dn = hintDir.normalized;
                 arrowL.rectTransform.anchoredPosition = ls + dn * (230 + bob * 1.5f);
                 arrowL.rectTransform.localRotation = Quaternion.Euler(0, 0, Mathf.Atan2(-dn.x, dn.y) * Mathf.Rad2Deg);

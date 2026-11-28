@@ -48,8 +48,9 @@ namespace Alufei
 #endif
             var t = go.transform;
             t.localPosition = pos;
-            t.localRotation = Quaternion.Euler(0, yaw, 0);
-            t.localScale = Vector3.one * scale;
+            // keep the root's own axis conversion and unit scale from the import (some packs use 100 or -90 degrees)
+            t.localRotation = Quaternion.Euler(0, yaw, 0) * prefab.transform.localRotation;
+            t.localScale = prefab.transform.localScale * scale;
             foreach (var r in go.GetComponentsInChildren<Renderer>())
             {
                 r.shadowCastingMode = shadows ? ShadowCastingMode.On : ShadowCastingMode.Off;

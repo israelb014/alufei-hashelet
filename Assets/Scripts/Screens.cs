@@ -141,7 +141,13 @@ namespace Alufei
         {
             Ui.Background(r, new Vector2(0, -60));
             var safe = Kit.Safe(r);
-            Kit.Title(safe, "מי משחק?", 1, 130);
+            // the game's name, only here on the first screen
+            Kit.Title(safe, "אלופי השלט", .5f, 128);
+            var sub = Kit.Title(safe, "מי משחק?", .5f, 76);
+            sub.rectTransform.anchoredPosition = new Vector2(0, -138);
+            sub.color = Color.white;
+            var rv = RobotView.Make(r, new Vector2(-App.I.Width / 2 + 200, -215), new Vector2(360, 480));
+            rv.robot.loopAct = true; rv.robot.Wave(); rv.yaw = 22;
             var ps = Save.Data.profiles;
             int n = ps.Count;
             float w = n <= 3 ? 400 : n == 4 ? 340 : 280, h = w * 1.1f, gap = 50;
@@ -150,8 +156,8 @@ namespace Alufei
             {
                 int k = i;
                 float x = total / 2 - w / 2 - i * (w + gap);   // first profile on the right
-                var b = Btn.Make(r, new Vector2(x, 30), new Vector2(w, h), () => Choose(k));
-                var face = Ui.ShadowCard(b.transform, Vector2.zero, new Vector2(w, h), Ui.Cream);
+                var b = Btn.Make(r, new Vector2(x, 0), new Vector2(w, h), () => Choose(k));
+                var face = Ui.GlassCard(b.transform, Vector2.zero, new Vector2(w, h), Color.white, Ui.Radius, .35f);
                 b.face = face.rectTransform;
                 float ring = w * .68f;
                 Ui.Img(face.transform, "disc", Ui.Hex("#EFE3D0"), new Vector2(0, h * .1f), Vector2.one * ring);
@@ -163,9 +169,8 @@ namespace Alufei
                 Ui.PopIn(b.transform, .05f * i);
                 if (i == (Save.Data.last >= 0 ? Save.Data.last : 0)) layer.first = b;
             }
-            var add = Btn.Make(r, new Vector2(0, -h / 2 - 120 + 30), new Vector2(220, 170), () => App.I.Card<AddProfileCard>());
-            var af = Ui.Card(add.transform, Vector2.zero, new Vector2(220, 170), Ui.Navy3.A(.85f));
-            Ui.Img(af.transform, "card_outline", Color.white.A(.25f), Vector2.zero, new Vector2(220, 170));
+            var add = Btn.Make(r, new Vector2(0, -h / 2 - 120), new Vector2(220, 170), () => App.I.Card<AddProfileCard>());
+            var af = Ui.GlassCard(add.transform, Vector2.zero, new Vector2(220, 170), Ui.Hex("#3D6FD8"), Ui.Radius, .4f);
             add.face = af.rectTransform;
             Ui.Icon(af.transform, "ic_plus", Ui.Cream, Vector2.zero, 90);
             Kit.HiddenCorner(r);
@@ -294,6 +299,7 @@ namespace Alufei
             for (int i = 0; i < 3; i++) Ui.Img(ph, "ic_wave", Ui.Hex("#BFD3FF"), new Vector2(-30, -10), new Vector2(110, 110)).name = "wave" + i;
 
             waiting = Ui.Node(r, "waiting", new Vector2(0, -350), Vector2.zero);
+            Ui.GlassCard(waiting, new Vector2(0, 40), new Vector2(1560, 92), Ui.Hex("#1A2138"), 40, 0);
             Ui.Text(waiting, "לחצו יחד על הכפתור הקטן ועל הכפתור העגול, עד שהאור מהבהב בכחול", 46, Ui.Cream.A(.9f), new Vector2(0, 40), new Vector2(1500, 70), TextAlignmentOptions.Center, false);
             layer.first = Ui.Button(waiting, "פתחו הגדרות בלוטות'", Ui.Hex("#3D7BFF"), new Vector2(0, -70), new Vector2(760, 116), Native.OpenBluetoothSettings, "ic_bluetooth", 54);
 
@@ -359,13 +365,16 @@ namespace Alufei
             var shapes = new[] { "balloon_triangle", "balloon_circle", "balloon_cross", "balloon_square" };
             for (int i = 0; i < 12; i++)
             {
-                var b = Ui.Img(r, shapes[i % 4], Color.white.A(.18f), new Vector2(Random.Range(-900, 900), Random.Range(-450, 450)), new Vector2(120, 160));
+                var b = Ui.Img(r, shapes[i % 4], Color.white.A(.35f), new Vector2(Random.Range(-900, 900), Random.Range(-450, 450)), new Vector2(120, 160));
                 b.name = "bg";
             }
             var safe = Kit.Safe(r);
             Kit.Title(safe, "לחצו על מה שבא לכם!", .5f, 100);
             pad = MirrorPad.Make(r, Vector2.zero, .5f);
-            pad.Fit(new Vector2(0, -90), new Vector2(1500, 860));
+            pad.Fit(new Vector2(-80, -135), new Vector2(1300, 790));
+            // the robot peeks in from the corner
+            var rv = RobotView.Make(r, new Vector2(App.I.Width / 2 - 170, -370), new Vector2(360, 480));
+            rv.robot.loopAct = true; rv.robot.Do(Robot.Act.Peek, 3); rv.robot.eyes = Robot.Eyes.Excited; rv.yaw = -30;
             pad.dim = false; pad.freePlay = true;
             fx = Ui.Fill(Ui.Node(r, "fx"));
             confetti = Confetti.On(r);
@@ -465,9 +474,9 @@ namespace Alufei
             av.rectTransform.anchoredPosition = new Vector2(-210, -60);
 
             float W = App.I.Width * .9f;
-            float cw = Mathf.Min(440, (W - 300 - 120) / 3), ch = 780, gap = 36;
+            float cw = Mathf.Min(420, (W - 300 - 230) / 3), ch = 780, gap = 34;
             float total = 3 * cw + 290 + 3 * gap;
-            float x = total / 2;
+            float x = total / 2 - 70;
             Btn firstNode = null;
             for (int t = 0; t < 3; t++)
             {
@@ -478,15 +487,17 @@ namespace Alufei
             }
             // the fourth card: free play
             var meet = Btn.Make(r, new Vector2(x - 145, -70), new Vector2(290, ch), () => App.I.Show<MeetScreen>());
-            var mf = Ui.ShadowCard(meet.transform, Vector2.zero, new Vector2(290, ch), Ui.Navy3);
+            var mf = Ui.GlassCard(meet.transform, Vector2.zero, new Vector2(290, ch), Ui.Hex("#3D6FD8"), Ui.Radius, .4f);
             meet.face = mf.rectTransform;
-            Ui.Img(mf.transform, "card_outline", Color.white.A(.2f), Vector2.zero, new Vector2(290, ch));
             var mp = MirrorPad.Make(mf.transform, Vector2.zero, .18f);
             mp.Fit(new Vector2(0, 90), new Vector2(250, 260));
             mp.dim = false; mp.freePlay = true;
             Ui.Icon(mf.transform, "ic_hand", Ui.Gold, new Vector2(0, -150), 110);
             Ui.Text(mf.transform, "היכרות", 64, Ui.Cream, new Vector2(0, 280), new Vector2(260, 90));
             layer.first = firstNode;
+            // the robot waves beside the cards
+            var rv = RobotView.Make(r, new Vector2(App.I.Width / 2 - 130, -290), new Vector2(300, 420));
+            rv.robot.loopAct = true; rv.robot.Wave(); rv.yaw = -25;
             Sound.Music("m_menu");
             Voice.Say("בחרו מסלול");
         }
@@ -495,7 +506,7 @@ namespace Alufei
         static Vector2[] MakePath()
         {
             var v = new Vector2[8];
-            for (int i = 0; i < 8; i++) v[i] = new Vector2(48 + 82 * Mathf.Sin(i * 1.05f + .4f), -300 + i * 78);
+            for (int i = 0; i < 8; i++) v[i] = new Vector2(40 + 80 * Mathf.Sin(i * 1.05f + .4f), -150 + i * 58);
             return v;
         }
 
@@ -506,8 +517,10 @@ namespace Alufei
             Color c = Stages.TrackColors[t], d = Stages.TrackDark[t];
             if (!open) { c = Color.Lerp(c, Ui.Navy3, .6f); d = Color.Lerp(d, Ui.Navy3, .6f); }
             var card = Ui.Node(r, "track" + t, pos, size);
-            Ui.ShadowCard(card, Vector2.zero, size, c);
-            Ui.Card(card, new Vector2(0, size.y / 2 - 70), new Vector2(size.x - 30, 110), d, 40);
+            Ui.GlassCard(card, Vector2.zero, size, Color.Lerp(c, Color.white, .25f), Ui.Radius, open ? .5f : .15f);
+            // the name on a glossy pill in the track colour
+            var pill = Ui.Card(card, new Vector2(0, size.y / 2 - 70), new Vector2(size.x - 40, 104), d, 52);
+            var ps2 = Ui.Img(pill.transform, "card_shine", Color.white, Vector2.zero, new Vector2(size.x - 40, 104)); ps2.pixelsPerUnitMultiplier = 64f / 52;
             Ui.Text(card, Stages.TrackNames[t], 54, Color.white, new Vector2(12, size.y / 2 - 66), new Vector2(190, 90), TextAlignmentOptions.Right);
             Ui.Icon(card, Stages.Icons[t], Color.white, new Vector2(size.x / 2 - 70, size.y / 2 - 70), 76);
             var mini = MirrorPad.Make(card, Vector2.zero, .1f);
@@ -519,7 +532,7 @@ namespace Alufei
             {
                 Vector2 a = path[i], b = path[i + 1];
                 int dots = 4;
-                for (int k = 1; k < dots; k++) Ui.Img(card, "disc", Color.white.A(.45f), Vector2.Lerp(a, b, k / (float)dots) + new Vector2(0, -40), new Vector2(12, 12));
+                for (int k = 1; k < dots; k++) Ui.Img(card, "disc", Color.white.A(.85f), Vector2.Lerp(a, b, k / (float)dots) + new Vector2(0, -40), new Vector2(12, 12));
             }
             int done = p.TrackDone(t), cur = p.Current(t);
             Btn first = null;
@@ -534,8 +547,10 @@ namespace Alufei
                     var b = Btn.Make(card, at, new Vector2(s, s), () => Play(t, k));
                     if (isCur) { var g = Ui.Glow(b.transform, Color.white, Vector2.zero, 220); b.gameObject.AddComponent<Pulse>().target = g; }
                     Ui.Img(b.transform, "disc", Color.black.A(.25f), new Vector2(0, -6), new Vector2(s, s));
-                    var f = Ui.Img(b.transform, "disc", Color.Lerp(c, Color.white, .25f), Vector2.zero, new Vector2(s, s));
-                    Ui.Img(f.transform, "ring", d, Vector2.zero, new Vector2(s, s));
+                    var f = Ui.Img(b.transform, "disc", d, Vector2.zero, new Vector2(s, s));
+                    Ui.Img(f.transform, "disc_shine", Color.white, Vector2.zero, new Vector2(s, s));
+                    Ui.Img(f.transform, "ring", Color.white.A(.85f), Vector2.zero, new Vector2(s, s) * .96f);
+                    if (isDone || isCur) Ui.Img(f.transform, "star_gold", Color.white, Vector2.zero, new Vector2(s, s) * .55f);
                     b.face = f.rectTransform;
                     int st = p.stars[t * 8 + i];
                     for (int q = 0; q < st; q++) Ui.Img(b.transform, "star_gold", Color.white, new Vector2((q - (st - 1) / 2f) * 26 - s / 2 - 6, 6 + (q == 1 && st == 3 ? 7 : 0)), new Vector2(30, 30));
@@ -549,10 +564,10 @@ namespace Alufei
                 }
             }
             // progress ring
-            var ringAt = new Vector2(-size.x / 2 + 92, 10);
-            Ui.Img(card, "disc", Color.black.A(.15f), ringAt, new Vector2(140, 140));
-            Ui.AnimatedRing(card, ringAt, 140, Color.white, Color.white.A(.25f), done / 8f, .35f + .1f * t);
-            Ui.Text(card, done + "/8", 44, Color.white, ringAt + new Vector2(0, 2), new Vector2(120, 60));
+            var ringAt = new Vector2(0, -size.y / 2 + 92);
+            Ui.Img(card, "disc", Color.white.A(.55f), ringAt, new Vector2(140, 140));
+            Ui.AnimatedRing(card, ringAt, 140, d, d.A(.2f), done / 8f, .35f + .1f * t);
+            Ui.Text(card, done + "/8", 44, d, ringAt + new Vector2(0, 2), new Vector2(120, 60));
             if (!open)
             {
                 Ui.Img(card, "disc", Ui.Navy.A(.7f), new Vector2(0, -40), new Vector2(200, 200));
@@ -656,6 +671,49 @@ namespace Alufei
         }
     }
 
+    /// A string that sways a little (the hanging stars).
+    public class Swing : MonoBehaviour
+    {
+        public float phase;
+        void Update() => transform.localRotation = Quaternion.Euler(0, 0, Mathf.Sin(Time.unscaledTime * 1.6f + phase) * 2.5f);
+    }
+
+    /// Fireworks bursting high on both sides: rings of glowing sparks that spread and fade.
+    public class Fireworks : MonoBehaviour
+    {
+        float next = .4f;
+        static readonly Color[] cols = { Ui.Hex("#FF9FD6"), Ui.Hex("#FFE38A"), Ui.Hex("#8CF0FF"), Ui.Hex("#C7A6FF"), Ui.Hex("#FFFFFF") };
+        void Update()
+        {
+            next -= Time.unscaledDeltaTime;
+            if (next > 0) return;
+            next = Random.Range(.5f, 1.1f);
+            var rt = (RectTransform)transform;
+            float side = Random.value < .5f ? -1 : 1;
+            var at = new Vector2(side * Random.Range(380, 780), Random.Range(180, 420));
+            var c = cols[Random.Range(0, cols.Length)];
+            int n = 22;
+            Sound.Play("pop", .25f, Random.Range(1.3f, 1.6f));
+            for (int i = 0; i < n; i++)
+            {
+                float a = i * Mathf.PI * 2 / n;
+                var dir = new Vector2(Mathf.Cos(a), Mathf.Sin(a));
+                var sp = Ui.Img(rt, "glow", c, at, Vector2.one * 30);
+                sp.transform.SetSiblingIndex(Mathf.Min(2, rt.childCount - 1));
+                var go = sp.gameObject;
+                float dist = Random.Range(140, 190);
+                Ui.Tween(1.1f, u =>
+                {
+                    if (sp == null) return;
+                    float e = Ui.EaseOut(u);
+                    sp.rectTransform.anchoredPosition = at + dir * dist * e + Vector2.down * 60 * u * u;
+                    sp.color = c.A(1 - u);
+                    sp.rectTransform.localScale = Vector3.one * (1 - .5f * u);
+                }, () => Destroy(go));
+            }
+        }
+    }
+
     // ==================================================================== 6. stage complete
     public class CompleteScreen : Scr
     {
@@ -670,13 +728,17 @@ namespace Alufei
             conf.rain = 5;
             conf.Burst(new Vector2(0, -200), 120, 1300);
             var safe = Kit.Safe(r);
+            gameObject.AddComponent<Fireworks>();
             var fly = Ui.Fill(Ui.Node(r, "fly"));
             for (int i = 0; i < 3; i++)
             {
                 bool on = i < stars;
                 int k = i;
-                Vector2 home = new Vector2((k - 1) * 140, 405 + (k == 1 ? 20 : 0));
-                var st = Ui.Img(fly, on ? "star_gold" : "star_white", on ? Color.white : Color.white.A(.15f), home, Vector2.one * (k == 1 ? 140 : 112));
+                Vector2 home = new Vector2((k - 1) * 170, 395 + (k == 1 ? -10 : 20));
+                // the stars hang on thin strings from the top of the screen
+                var str = Ui.Img(fly, null, Color.white.A(.8f), home + new Vector2(0, 160), new Vector2(4, 320));
+                str.gameObject.AddComponent<Swing>().phase = k;
+                var st = Ui.Img(fly, on ? "star_gold" : "star_white", on ? Color.white : Color.white.A(.35f), home, Vector2.one * (k == 1 ? 170 : 130));
                 if (!on) { Ui.PopIn(st.transform, .3f); continue; }
                 // each star flies in from below with a spin, lands with a bounce, a chime and a burst of sparkles
                 var start = new Vector2((k - 1) * 520, -560);
@@ -709,18 +771,24 @@ namespace Alufei
                     });
                 });
             }
-            var title = Ui.Text(r, Stages.Praise[0], 130, Ui.Cream, new Vector2(0, 268), new Vector2(1200, 160));
+            var title = Ui.Text(r, Stages.Praise[0], 150, Color.white, new Vector2(0, 268), new Vector2(1200, 180));
             Ui.PopIn(title.transform, .1f);
+            // the robot jumps for joy in the middle
+            var rv = RobotView.Make(r, new Vector2(0, -175), new Vector2(420, 540));
+            rv.room = .55f;
+            title.transform.SetAsLastSibling();
+            rv.robot.loopAct = true; rv.robot.Celebrate(1.1f); rv.yaw = 0;
             var pad = MirrorPad.Make(r, Vector2.zero, .4f);
-            pad.Fit(new Vector2(-400, -120), new Vector2(820, 620));
+            pad.Fit(new Vector2(-560, -70), new Vector2(620, 470));
             pad.gold = def.parts; pad.thumbsUp = true; pad.dim = false; pad.live = false;
             Ui.Tween(1.2f, _ => { }, () => pad.Burst(def.parts, Ui.Gold, 14));
 
-            var card = Ui.Node(r, "sticker", new Vector2(390, -20), new Vector2(360, 380));
-            Ui.ShadowCard(card, Vector2.zero, new Vector2(360, 380), Ui.Cream);
+            var cardAt = new Vector2(560, -50);
+            var card = Ui.Node(r, "sticker", cardAt, new Vector2(360, 400));
+            Ui.GlassCard(card, Vector2.zero, new Vector2(360, 400), Ui.Hex("#DDE8FF"), Ui.Radius, .35f);
             var stImg = Ui.Img(card, AlbumScreen.Sticker(def.Id), Color.white, new Vector2(0, 36), new Vector2(250, 250));
             Ui.Img(card, "sparkle", Color.white, new Vector2(-115, 140), new Vector2(50, 50)).gameObject.AddComponent<Twinkle>();
-            Ui.Text(card, newSticker ? "קיבלתם מדבקה!" : "המדבקה כבר באלבום!", 50, Ui.Ink, new Vector2(0, -135), new Vector2(320, 76));
+            Ui.Text(card, newSticker ? "קיבלתם מדבקה!" : "המדבקה כבר באלבום!", 50, Color.white, new Vector2(0, -145), new Vector2(320, 76));
             // the sticker spins in, turning in 3D, and lands in place with a squash and a burst of confetti
             card.localScale = Vector3.zero;
             Ui.Tween(1.7f, _ => { }, () =>
@@ -733,25 +801,25 @@ namespace Alufei
                     card.localRotation = Quaternion.Euler(0, (1 - e) * 900, (1 - e) * -25);
                     float sc = Mathf.Lerp(2.1f, 1, e);
                     card.localScale = Vector3.one * sc;
-                    card.anchoredPosition = new Vector2(390, -20) + new Vector2(0, (1 - e) * 300);
+                    card.anchoredPosition = cardAt + new Vector2(0, (1 - e) * 300);
                 }, () =>
                 {
                     if (card == null) return;
                     card.localRotation = Quaternion.identity;
                     Sound.Play("sticker");
-                    conf.Burst(new Vector2(390, -20), 60, 900);
+                    conf.Burst(cardAt, 60, 900);
                     Ui.Tween(.35f, t => { if (card != null) card.localScale = new Vector3(1 + .12f * Mathf.Sin(t * Mathf.PI), 1 - .12f * Mathf.Sin(t * Mathf.PI), 1); });
                 });
             });
 
             var next = NextStage();
-            float y = -385;
+            float y = -405;
             if (next != null)
             {
-                layer.first = Ui.Button(r, "שלב הבא", Ui.Green, new Vector2(570, y), new Vector2(360, 124), () => App.I.Show<PlayScreen>(s => s.def = next));
-                Ui.Button(r, "למפה", Ui.Purple, new Vector2(200, y), new Vector2(320, 124), Back);
+                layer.first = Ui.Button(r, "שלב הבא", Ui.Green, new Vector2(-250, y), new Vector2(420, 130), () => App.I.Show<PlayScreen>(s => s.def = next));
+                Ui.Button(r, "למפה", Ui.Purple, new Vector2(250, y), new Vector2(420, 130), Back);
             }
-            else layer.first = Ui.Button(r, "למפה", Ui.Purple, new Vector2(390, y), new Vector2(360, 124), Back);
+            else layer.first = Ui.Button(r, "למפה", Ui.Purple, new Vector2(0, y), new Vector2(420, 130), Back);
             Sound.Play("success");
             Voice.Say(newSticker ? "כל הכבוד! קיבלתם מדבקה!" : "כל הכבוד!");
             Sound.Music("m_menu");

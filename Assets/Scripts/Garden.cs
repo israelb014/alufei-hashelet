@@ -27,7 +27,9 @@ namespace Alufei
         int routeIndex;
         int Stage => def.index;
 
-        static readonly Color Grass = Ui.Hex("#8FD16E"), Grass2 = Ui.Hex("#A5DC7E"), PathC = Ui.Hex("#F3D9A8");
+        static readonly Color Grass = Ui.Hex("#8FD16E"), Grass2 = Ui.Hex("#A5DC7E"), PathC = Ui.Hex("#F3D9A8"), Glow = Ui.Hex("#3DFF8C");
+        static Material grassMat;
+        static Material GrassMat => grassMat != null ? grassMat : (grassMat = Ground.Make(Ui.Hex("#3E8A2A"), Ui.Hex("#67AE3C"), 30, .06f));
         static readonly Color[] FlowerC = { Ui.Hex("#FFD166"), Ui.Hex("#FFF2A8"), Ui.Hex("#FF9F6B"), Ui.Hex("#FFB547"), Ui.Hex("#FFFFFF") };
 
         readonly List<Vector3> starSpots = new List<Vector3>(), butterflySpots = new List<Vector3>();
@@ -44,9 +46,10 @@ namespace Alufei
         /// The static part of the stage: the composer builds it into the scene, then lighting is baked on it.
         public void Layout()
         {
-            var sun = Toy.Environment(Ui.Hex("#9ED8FF"), Ui.Hex("#D9F0FF"), Ui.Hex("#7FBF5A"), Ui.Hex("#DDF1FF"), 35, 110, new Vector3(50, -35, 0));
-            sun.transform.SetParent(transform, false);
-            Ground.Disc(transform, new Vector3(0, -.05f, 30), 170, Ground.Make(Ui.Hex("#86BE4E"), Ui.Hex("#BFD86A"), 26, .04f));
+            Toy.Accent = Glow;
+            Tech.Environment(transform, Ui.Hex("#7FE0B0"), Ui.Hex("#8FA6C8"), Ui.Hex("#6C8296"), Ui.Hex("#3E4A3A"), Ui.Hex("#0D1A1E"), 45, 150, new Vector3(52, -35, 0));
+            // a dark glossy tech floor to the horizon; the garden's grass lies on it round the play area
+            Ground.Disc(transform, new Vector3(0, -.08f, 30), 340, Tech.Circuit(Ui.Hex("#1A2630"), Glow, .55f, .8f, 60));
             var rnd = new System.Random(10 + Stage);
             for (int i = 0; i < 8; i++) Toy.Cloud(transform, new Vector3(-60 + i * 17, 30 + (i % 3) * 4, 80 + (i % 2) * 20), 4 + (i % 3));
 
@@ -125,7 +128,7 @@ namespace Alufei
             route.Add(new Vector3(0, 0, 36));
             for (float z = -2; z <= 39; z += 2.4f) { Post(new Vector3(-3.4f, 0, z)); Post(new Vector3(3.4f, 0, z)); }
             // a friendly gate at the end
-            Models.FitLength("fair/park-entrance", Toy.Decor(transform), new Vector3(0, 0, 41), 9.5f, 180);
+            Tech.Arch(transform, new Vector3(0, 0, 41), 0, 8.2f, Glow, Color.white);
             boxes.Add(new Bounds(new Vector3(0, 0, 40.5f), new Vector3(8, 4, 1)));
             bound = 60;
         }
@@ -200,15 +203,17 @@ namespace Alufei
             {
                 var c = corners[i];
                 var next = Dir(segs[i + 1].dir);
-                Models.Fit("town/lantern", Toy.Decor(transform), c + new Vector3(-2.6f, 0, 2.6f), 2.6f, 45);
-                Models.Fit("plat/sign", Toy.Decor(transform), c + new Vector3(2.4f, 0, -2.4f), 1.3f, Quaternion.LookRotation(next).eulerAngles.y);
+                Tech.Lamp(transform, c + new Vector3(-2.6f, 0, 2.6f), 2.4f, Glow);
+                Tech.Gadget(transform, c + new Vector3(2.4f, 0, -2.4f), Quaternion.LookRotation(next).eulerAngles.y + 180, 2, Glow, .8f);
                 Fx3D.Glow(transform, c + new Vector3(-2.6f, 2.3f, 2.6f), 3f, Ui.Hex("#FFD166").A(.8f));
                 var arrow = new GameObject("floorArrow").transform; arrow.SetParent(transform, false);
                 arrow.localPosition = c + Vector3.up * .06f;
                 arrow.localRotation = Quaternion.LookRotation(next);
-                Toy.Block(arrow, Ui.Hex("#FFFFFF"), new Vector3(0, 0, -.4f), new Vector3(.7f, .05f, 1.6f), 0, .02f);
-                Toy.Block(arrow, Ui.Hex("#FFFFFF"), new Vector3(-.45f, 0, .55f), new Vector3(.45f, .05f, 1.2f), 40, .02f);
-                Toy.Block(arrow, Ui.Hex("#FFFFFF"), new Vector3(.45f, 0, .55f), new Vector3(.45f, .05f, 1.2f), -40, .02f);
+                foreach (var piece in new[] {
+                    Toy.Block(arrow, Ui.Hex("#FFFFFF"), new Vector3(0, 0, -.4f), new Vector3(.7f, .05f, 1.6f), 0, .02f),
+                    Toy.Block(arrow, Ui.Hex("#FFFFFF"), new Vector3(-.45f, 0, .55f), new Vector3(.45f, .05f, 1.2f), 40, .02f),
+                    Toy.Block(arrow, Ui.Hex("#FFFFFF"), new Vector3(.45f, 0, .55f), new Vector3(.45f, .05f, 1.2f), -40, .02f) })
+                    piece.GetComponent<MeshRenderer>().sharedMaterial = Tech.Led(Glow, 2.4f);
             }
             // hedges on both sides keep the route clear
             bound = 120;
@@ -269,10 +274,7 @@ namespace Alufei
             var hedge = Ui.Hex("#4FA94F");
             void Wall(Vector3 a, Vector3 size)
             {
-                var hb = Models.Size("plat/hedge");
-                var ht = Models.Spawn("plat/hedge", Toy.Decor(transform), a, 0, 1);
-                ht.localScale = new Vector3(size.x / hb.size.x, size.y / hb.size.y, size.z / hb.size.z);
-                ht.localPosition = a - new Vector3(hb.center.x * ht.localScale.x, hb.min.y * ht.localScale.y, hb.center.z * ht.localScale.z);
+                Tech.Wall(transform, a, size, Glow);
                 boxes.Add(new Bounds(a + Vector3.up * size.y / 2, size + new Vector3(.9f, 0, .9f)));
             }
             float h = 1.5f, th = 1.1f;
@@ -371,7 +373,7 @@ namespace Alufei
             chest = new GameObject("chest").transform; chest.SetParent(transform, false);
             chest.localPosition = at;
             chestLid = new GameObject("lid").transform; chestLid.SetParent(chest, false);
-            Models.FitLength("quat/Chest", chestLid, Vector3.zero, 2.2f, 180);
+            Tech.Chest(chestLid);
             Fx3D.Glow(chest, new Vector3(0, 1.2f, 0), 4, Ui.Gold.A(.6f));
         }
 
@@ -400,10 +402,12 @@ namespace Alufei
         // ---------------------------------------------------------------- pieces
         void DrawPath(float width, bool edges = true)
         {
-            var m = Toy.Ribbon(pathPts, width, .02f);
-            Toy.Mesh(transform, m, Toy.Mat(PathC, .05f));
-            var m2 = Toy.Ribbon(pathPts, width + .5f, .01f);
-            Toy.Mesh(transform, m2, Toy.Mat(Ui.Hex("#E2C38E"), .05f));
+            // a wide glowing circuit path with white curbs and green light lines, on a bed of grass
+            Toy.Mesh(transform, Toy.Ribbon(pathPts, width + 9, .012f, false, .1f), GrassMat);
+            Toy.Mesh(transform, Toy.Ribbon(pathPts, width + .9f, .04f, false, 1 / (width + .9f)), Tech.Plastic);
+            Toy.Mesh(transform, Toy.Ribbon(pathPts, width, .065f, false, 1 / width), Tech.Circuit(Ui.Hex("#123E31"), Glow, 2.2f, .82f));
+            foreach (float sd in new[] { -1f, 1f })
+                Toy.Mesh(transform, Toy.Ribbon(Tech.Offset(pathPts, sd * (width / 2 + .08f)), .14f, .075f), Tech.Led(Glow, 3f));
             if (!edges) return;
             for (int i = 0; i < pathPts.Count; i += 2)
             {
@@ -412,6 +416,13 @@ namespace Alufei
                 var side = new Vector3(d.z, 0, -d.x);
                 Toy.Flower(transform, a + side * (width / 2 + .5f), FlowerC[i % FlowerC.Length]);
                 Toy.Flower(transform, a - side * (width / 2 + .5f), FlowerC[(i + 2) % FlowerC.Length]);
+                // a tech garden along the path: little planters and gadgets with screens, alternating sides
+                if (Stage != 0 && i % 8 == 4)
+                {
+                    float sd = (i / 8) % 2 == 0 ? 1 : -1;
+                    if ((i / 8) % 3 == 1) Tech.Gadget(transform, a + side * sd * (width / 2 + 2.4f), Mathf.Atan2(-side.x * sd, -side.z * sd) * Mathf.Rad2Deg + 180, i / 8, Glow, .9f);
+                    else Tech.Planter(transform, a + side * sd * (width / 2 + 1.7f), .75f, Glow);
+                }
             }
         }
 
@@ -431,7 +442,7 @@ namespace Alufei
         void Post(Vector3 p)
         {
             // a Kenney fence piece running along the path
-            Models.FitLength("plat/fence-straight", Toy.Decor(transform), p, 2.45f, 90);
+            Tech.Post(transform, p, 90, Glow);
         }
 
         void Ring(float r)
@@ -508,10 +519,18 @@ namespace Alufei
             {
                 var hp = end + away * 14;
                 if (Stage == 1 || Stage == 4) hp = center + Vector3.forward * (radius + 4);
-                Models.Fit(Stage % 2 == 0 ? "city/building-type-c" : "city/building-type-g", decor, hp, 8, Mathf.Atan2(-away.x, -away.z) * Mathf.Rad2Deg);
-                Models.FitLength("town/fountain-round", decor, hp - away * 6 + Vector3.Cross(Vector3.up, away) * 5, 4.5f, 0);
+                Tech.Tower(transform, hp, Mathf.Atan2(away.x, away.z) * Mathf.Rad2Deg, 11, Glow);
+                Tech.Gadget(transform, hp - away * 6 + Vector3.Cross(Vector3.up, away) * 5, Mathf.Atan2(away.x, away.z) * Mathf.Rad2Deg, 1, Glow, 1.4f);
             }
-            if (Stage == 7) { Models.Fit("quat/Tree_Fruit", decor, center + Vector3.forward * 22, 9); }
+            if (Stage == 7) { Tech.Tower(transform, center + Vector3.forward * 24, 0, 12, Glow); }
+            // the grass of the garden round the play area, and gadgets and screens round its edge
+            Ground.Disc(transform, center + Vector3.up * -.03f, (radius - 2) * 2, GrassMat);
+            for (int g = 0; g < 9; g++)
+            {
+                var dir = Quaternion.Euler(0, g * 40 + 12, 0) * Vector3.forward;
+                var gp = center + dir * (radius - 1.5f);
+                if (Clear(gp, 3.5f)) Tech.Gadget(transform, gp, Mathf.Atan2(dir.x, dir.z) * Mathf.Rad2Deg, g, Glow, 1.1f);
+            }
             // 4. path edges: stones and soft grass between the flowers
             for (int i = 3; i < pathPts.Count; i += 4)
             {
@@ -519,7 +538,7 @@ namespace Alufei
                 var d = (pathPts[Mathf.Min(pathPts.Count - 1, i + 1)] - pathPts[i - 1]).normalized;
                 var side = new Vector3(d.z, 0, -d.x) * (i % 8 == 3 ? 1 : -1);
                 var p = a + side * 3.4f;
-                if (Clear(p, 1.5f) || Stage == 0) Models.FitLength(i % 2 == 0 ? "quat/Rock_1" : "quat/Rock_2", decor, p, .55f, i * 47, true, .015f);
+                if (Clear(p, 1.5f) || Stage == 0) { if (i % 8 == 3) Tech.Gadget(transform, p, i * 47, 3, Glow, .7f); else Toy.Flower(transform, p, Color.white); }
             }
         }
 
@@ -564,12 +583,9 @@ namespace Alufei
             if (pond.x < 900)
             {
                 var water = Ground.Disc(transform, pond + Vector3.up * .02f, 7, Toy.Mat(Ui.Hex("#58B8F0"), .95f));
-                Ground.Disc(transform, pond + Vector3.up * .01f, 8.2f, Toy.Mat(Ui.Hex("#E9D9B4"), .2f));
-                for (int i = 0; i < 12; i++)
-                {
-                    float a = i * Mathf.PI * 2 / 12;
-                    Models.Fit(i % 2 == 0 ? "quat/Rock_1" : "quat/Rock_2", Toy.Decor(transform), pond + new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * 4.1f, .55f, a * 50, true, .01f);
-                }
+                Ground.Disc(transform, pond + Vector3.up * .01f, 8.2f, Tech.Plastic);
+                Toy.Part(Toy.Decor(transform), Tech.Torus(.5f, .05f), Color.white, pond + Vector3.up * .08f, new Vector3(8.1f, 1, 8.1f), default, .9f);
+                Toy.Part(Toy.Decor(transform), Tech.Torus(.5f, .03f), Color.white, pond + Vector3.up * .1f, new Vector3(7.2f, 1, 7.2f), default, .5f, 0, false).GetComponent<MeshRenderer>().sharedMaterial = Tech.Led(Glow, 2.6f);
                 for (int i = 0; i < 4; i++)
                 {
                     var lp = pond + new Vector3(Mathf.Cos(i * 1.7f), 0, Mathf.Sin(i * 1.7f)) * 1.8f + Vector3.up * .06f;
@@ -592,11 +608,24 @@ namespace Alufei
                 if (p.x > 900) continue;
                 swaySpots.Add((Models.Pick(new[] { "quat/Grass_1", "quat/Grass_2", "quat/Grass_3" }, p), p, i * 33));
             }
+            // flower beds and grass tufts all over the lawn
+            for (int i = 0; i < 46; i++)
+            {
+                var p = Spot(.4f, 3, 24);
+                if (p.x > 900) continue;
+                for (int k = 0; k < 3; k++)
+                {
+                    var q = p + new Vector3(Mathf.Cos(k * 2.1f + i), 0, Mathf.Sin(k * 2.1f + i)) * .55f;
+                    if (k == 2) Models.Fit(Models.Pick(new[] { "quat/Grass_1", "quat/Grass_2", "quat/Grass_3" }, q), Toy.Decor(transform), q, .5f, i * 40, false, .02f);
+                    else Toy.Flower(transform, q, Color.white);
+                }
+            }
             for (int i = 0; i < 8; i++)
             {
                 var p = Spot(.5f, 8, 26);
                 if (p.x > 900) continue;
-                Models.Fit(i % 3 == 0 ? "plat/mushrooms" : i % 3 == 1 ? "plat/rocks" : "quat/Plant_Small", Toy.Decor(transform), p, i % 3 == 1 ? .5f : .7f, i * 71, true, .015f);
+                if (i % 3 == 2) Models.Fit("quat/Plant_Small", Toy.Decor(transform), p, .7f, i * 71, true, .015f);
+                else Tech.Gadget(transform, p, i * 71, i % 2 == 0 ? 3 : 0, Glow, .65f);
             }
         }
 
@@ -686,7 +715,7 @@ namespace Alufei
                 nextStar = next;
                 if (nextStar != null) SetBob(nextStar, true);
             }
-            guide ??= Guide.Make(transform);
+            guide ??= Guide.Make(transform, Glow);
             var path = new List<Vector3>();
             if (goal.HasValue)
             {

@@ -27,6 +27,10 @@ namespace Alufei.EditorTools
             t.isReadable = assetPath.StartsWith("Assets/Icons/");
             var a = t.GetPlatformTextureSettings("Android");
             a.overridden = true; a.format = TextureImporterFormat.ASTC_4x4; a.maxTextureSize = 2048;
+            // tiling textures of the toy-tech floors repeat; the big background keeps its full width
+            string file = Path.GetFileNameWithoutExtension(assetPath);
+            if (file == "circuit" || file == "panel") { t.wrapMode = TextureWrapMode.Repeat; t.anisoLevel = 8; }
+            if (file.StartsWith("hub")) { t.mipmapEnabled = false; t.maxTextureSize = 4096; a.maxTextureSize = 4096; a.format = TextureImporterFormat.ASTC_6x6; }
             t.SetPlatformTextureSettings(a);
         }
     }
@@ -48,6 +52,8 @@ namespace Alufei.EditorTools
             m.importAnimation = animated;
             m.generateAnimations = ModelImporterGenerateAnimations.GenerateAnimations;
             if (assetPath.EndsWith("pad3d.fbx")) { m.materialImportMode = ModelImporterMaterialImportMode.None; m.importNormals = ModelImporterNormals.Import; }
+            // the robot and its car get their materials in code, by the first letter of each part's name
+            if (assetPath.Contains("/robot/")) { m.materialImportMode = ModelImporterMaterialImportMode.None; m.importNormals = ModelImporterNormals.Import; m.meshCompression = ModelImporterMeshCompression.Off; }
         }
 
         void OnPostprocessMaterial(Material mat)
@@ -98,8 +104,8 @@ namespace Alufei.EditorTools
 
     public static class BuildTools
     {
-        public const string Version = "1.2.0";
-        public const int VersionCode = 4;
+        public const string Version = "2.0.0";
+        public const int VersionCode = 5;
         const string Scene = "Assets/Scenes/Main.unity", Settings = "Assets/Settings", Mats = "Assets/Resources/Materials";
         public const string Keystore = "/home/ib/.android/alufei-hashelet.keystore";
 
@@ -209,15 +215,37 @@ namespace Alufei.EditorTools
                 m.SetFloat("_Exposure", 1.0f); m.SetFloat("_Rotation", 120);
                 m.SetColor("_Tint", new Color(.5f, .5f, .5f));
             });
+            Make("LitTrans", "Universal Render Pipeline/Lit", m =>
+            {
+                m.SetFloat("_Surface", 1); m.SetFloat("_Blend", 0);
+                m.SetOverrideTag("RenderType", "Transparent");
+                m.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha); m.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha); m.SetInt("_ZWrite", 0);
+                m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT"); m.renderQueue = 3000;
+                m.SetFloat("_Smoothness", .96f);
+                m.EnableKeyword("_EMISSION"); m.SetColor("_EmissionColor", Color.black);
+                m.SetTexture("_EmissionMap", AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Resources/Art/circuit.png"));
+                m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+            });
+            Make("LitEmitMap", "Universal Render Pipeline/Lit", m =>
+            {
+                m.EnableKeyword("_EMISSION"); m.SetColor("_EmissionColor", Color.white);
+                m.SetTexture("_EmissionMap", AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Resources/Art/circuit.png"));
+            });
+            Make("TechSky", "Skybox/Cubemap", m =>
+            {
+                m.SetTexture("_Tex", AssetDatabase.LoadAssetAtPath<Cubemap>("Assets/Resources/Sky/techsky.hdr"));
+                m.SetFloat("_Exposure", 1.0f); m.SetFloat("_Rotation", 0);
+                m.SetColor("_Tint", new Color(.5f, .5f, .5f));
+            });
             Make("PadPlastic", "Universal Render Pipeline/Lit", m =>
             {
-                m.SetFloat("_Smoothness", .86f); m.SetFloat("_Metallic", 0);
+                m.SetFloat("_Smoothness", .93f); m.SetFloat("_Metallic", 0);
                 m.EnableKeyword("_EMISSION"); m.SetColor("_EmissionColor", Color.black);
                 m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
             });
             Make("PadSkin", "Universal Render Pipeline/Lit", m =>
             {
-                m.SetFloat("_Smoothness", .42f);
+                m.SetFloat("_Smoothness", .62f);
                 m.EnableKeyword("_EMISSION"); m.SetColor("_EmissionColor", Color.black);
                 m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
             });
@@ -237,14 +265,14 @@ namespace Alufei.EditorTools
                 // the warm, vivid toy look: bloom on glowing things, neutral tonemapping with richer colour,
                 // a soft vignette and a gentle blur on the far background
                 var bloom = profile.Add<Bloom>(true);
-                bloom.intensity.Override(.6f); bloom.threshold.Override(.95f); bloom.scatter.Override(.65f); bloom.highQualityFiltering.Override(true);
+                bloom.intensity.Override(1.15f); bloom.threshold.Override(.9f); bloom.scatter.Override(.72f); bloom.highQualityFiltering.Override(true);
                 var tm = profile.Add<Tonemapping>(true); tm.mode.Override(TonemappingMode.Neutral);
                 var ca = profile.Add<ColorAdjustments>(true);
-                ca.saturation.Override(24f); ca.contrast.Override(14f); ca.postExposure.Override(-.05f);
-                var wb = profile.Add<WhiteBalance>(true); wb.temperature.Override(8f);
-                var vg = profile.Add<Vignette>(true); vg.intensity.Override(.22f); vg.smoothness.Override(.45f);
+                ca.saturation.Override(18f); ca.contrast.Override(16f); ca.postExposure.Override(.05f);
+                var wb = profile.Add<WhiteBalance>(true); wb.temperature.Override(-4f);
+                var vg = profile.Add<Vignette>(true); vg.intensity.Override(.3f); vg.smoothness.Override(.5f);
                 var dof = profile.Add<DepthOfField>(true);
-                dof.mode.Override(DepthOfFieldMode.Gaussian); dof.gaussianStart.Override(38f); dof.gaussianEnd.Override(120f); dof.gaussianMaxRadius.Override(1f); dof.highQualitySampling.Override(false);
+                dof.mode.Override(DepthOfFieldMode.Gaussian); dof.gaussianStart.Override(28f); dof.gaussianEnd.Override(95f); dof.gaussianMaxRadius.Override(1.2f); dof.highQualitySampling.Override(false);
                 foreach (var c in profile.components) AssetDatabase.AddObjectToAsset(c, profile);
             }
 
@@ -287,6 +315,41 @@ namespace Alufei.EditorTools
         }
 
         public static void ComposeWorlds() => WorldComposer.ComposeWorlds();
+
+        /// Renders a composed stage scene from a given point (for checking the look without a build).
+        /// -scene W22 -cam x,y,z -look x,y,z -out file.png
+        public static void Snap()
+        {
+            var args = Environment.GetCommandLineArgs();
+            string Arg(string n) { int k = Array.IndexOf(args, n); return k >= 0 ? args[k + 1] : null; }
+            Vector3 V(string s) { var p = s.Split(','); return new Vector3(float.Parse(p[0]), float.Parse(p[1]), float.Parse(p[2])); }
+            EditorSceneManager.OpenScene("Assets/Worlds/" + Arg("-scene") + ".unity");
+            if (Arg("-probe") != null)
+                foreach (var t in UnityEngine.Object.FindObjectsByType<Transform>(FindObjectsSortMode.None))
+                    if (t.name == Arg("-probe"))
+                    {
+                        foreach (var r in t.GetComponentsInChildren<Renderer>(true))
+                            Debug.Log("PROBE " + r.name + " active=" + r.gameObject.activeInHierarchy + " en=" + r.enabled + " b=" + r.bounds + " mat=" + (r.sharedMaterial ? r.sharedMaterial.name + "/" + r.sharedMaterial.shader.name : "null") + " mesh=" + (r.GetComponent<MeshFilter>()?.sharedMesh?.name ?? "-") + " verts=" + (r.GetComponent<MeshFilter>()?.sharedMesh?.vertexCount ?? -1));
+                        break;
+                    }
+            var go = new GameObject("snapCam");
+            var cam = go.AddComponent<Camera>();
+            go.AddComponent<UniversalAdditionalCameraData>().renderPostProcessing = true;
+            cam.fieldOfView = 60; cam.farClipPlane = 400;
+            if (Array.IndexOf(args, "-nolod") >= 0) foreach (var l in UnityEngine.Object.FindObjectsByType<LODGroup>(FindObjectsSortMode.None)) l.enabled = false;
+            go.transform.position = V(Arg("-cam"));
+            go.transform.LookAt(V(Arg("-look")));
+            var prof = AssetDatabase.LoadAssetAtPath<VolumeProfile>(Settings + "/Volume.asset");
+            var vol = new GameObject("vol").AddComponent<Volume>(); vol.isGlobal = true; vol.sharedProfile = prof;
+            var rt = new RenderTexture(1280, 720, 24, RenderTextureFormat.ARGB32);
+            cam.targetTexture = rt;
+            cam.Render(); cam.Render();
+            RenderTexture.active = rt;
+            var tex = new Texture2D(1280, 720, TextureFormat.RGB24, false);
+            tex.ReadPixels(new Rect(0, 0, 1280, 720), 0, 0); tex.Apply();
+            File.WriteAllBytes(Arg("-out"), tex.EncodeToPNG());
+            Debug.Log("SHOT " + Arg("-out"));
+        }
         public static void ComposeOne() => WorldComposer.ComposeOne();
 
         /// Prints the size, renderers and animation clips of a few models (a debugging aid).

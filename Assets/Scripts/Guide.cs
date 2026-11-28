@@ -12,15 +12,19 @@ namespace Alufei
         Transform beam, arrow, arrowModel;
         float flow;
 
-        public static Guide Make(Transform world)
+        /// beamColour: the track colour (a tall beam of light in it over the target).
+        public static Guide Make(Transform world, Color beamColour)
         {
             var g = new GameObject("guide").AddComponent<Guide>();
             g.transform.SetParent(world, false);
-            g.beam = Toy.Beam(g.transform, 1.6f, 24, Ui.Hex("#FFE9A0").A(.42f));
-            for (int i = 0; i < 24; i++) g.dots.Add(Toy.FlatGlow(g.transform, Vector3.zero, .6f, Ui.Hex("#FFB21E").A(.95f)));
+            g.beam = Toy.Beam(g.transform, 2.2f, 26, beamColour.A(.6f));
+            for (int i = 0; i < 24; i++) g.dots.Add(Toy.FlatGlow(g.transform, Vector3.zero, .6f, Ui.Hex("#FFC23A").A(1f)));
             g.arrow = new GameObject("arrow3d").transform;
             g.arrow.SetParent(g.transform, false);
-            g.arrowModel = Toy.Part(g.arrow, Toy.ArrowMesh(), Ui.Hex("#FFB21E"), Vector3.zero, Vector3.one * 1.15f, default, .75f, .35f, false).transform;
+            // a big glossy white arrow with a soft glow of the track colour inside
+            g.arrowModel = Toy.Part(g.arrow, Toy.ArrowMesh(), Ui.Hex("#F2F6FF"), Vector3.zero, Vector3.one * 1.3f, default, .95f, 0, false).transform;
+            var core = Toy.Part(g.arrowModel, Toy.ArrowMesh(), beamColour, Vector3.zero, new Vector3(.8f, 1.1f, .8f), default, .5f, 1.6f, false);
+            core.transform.localPosition = new Vector3(0, .02f, .02f);
             return g;
         }
 

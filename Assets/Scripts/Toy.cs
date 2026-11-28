@@ -13,20 +13,23 @@ namespace Alufei
         static readonly Dictionary<string, Material> mats = new Dictionary<string, Material>();
         static readonly Dictionary<string, Mesh> meshes = new Dictionary<string, Mesh>();
 
-        public static Material Mat(Color c, float smooth = .35f, float emit = 0)
+        public static Material Mat(Color c, float smooth = .35f, float emit = 0, float metal = 0)
         {
-            string key = ColorUtility.ToHtmlStringRGBA(c) + smooth + "_" + emit;
+            string key = ColorUtility.ToHtmlStringRGBA(c) + smooth + "_" + emit + "_" + metal;
             if (mats.TryGetValue(key, out var m) && m != null) return m;
             litBase ??= Resources.Load<Material>("Materials/Lit");
             litEmit ??= Resources.Load<Material>("Materials/LitEmit");
             m = new Material(emit > 0 ? litEmit : litBase) { name = key };
             m.SetColor("_BaseColor", c);
             m.SetFloat("_Smoothness", smooth);
+            if (metal > 0) m.SetFloat("_Metallic", metal);
             if (emit > 0)
             {
                 m.EnableKeyword("_EMISSION");
                 m.SetColor("_EmissionColor", c * emit);
-                m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+                // baked emissive: a material saved with the scene keeps its glow (with "none" the editor treats the
+                // emission as black and drops it), and the LEDs light up what is round them in the baked lighting
+                m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.BakedEmissive;
             }
             mats[key] = m;
             return m;
@@ -149,11 +152,11 @@ namespace Alufei
             return m;
         }
 
-        public static GameObject Block(Transform p, Color c, Vector3 pos, Vector3 size, float yaw = 0, float r = .18f)
+        public static GameObject Block(Transform p, Color c, Vector3 pos, Vector3 size, float yaw = 0, float r = .18f, float smooth = .85f)
         {
             float minS = Mathf.Min(size.x, Mathf.Min(size.y, size.z));
             float rr = Mathf.Clamp(r / Mathf.Max(.01f, minS), .02f, .49f);
-            return Part(p, RoundBox(Mathf.Round(rr * 20) / 20f), c, pos, size, new Vector3(0, yaw, 0));
+            return Part(p, RoundBox(Mathf.Round(rr * 20) / 20f), c, pos, size, new Vector3(0, yaw, 0), smooth);
         }
 
         /// A puffy five-point star, thick enough to read from any side.
@@ -317,33 +320,20 @@ namespace Alufei
         static readonly string[] flowers = { "plat/flowers", "plat/flowers-tall", "fair/flowers" };
         static readonly string[] clouds = { "quat/Cloud_1", "quat/Cloud_2", "quat/Cloud_3" };
 
-        public static void Tree(Transform p, Vector3 pos, float size, Color leaves)
-        {
-            var t = Models.Fit(Models.Pick(trees, pos), Decor(p), pos, size * 2.7f, pos.x * 37 % 360, true, .02f);
-        }
+        // the toy-tech world: trees grow in tall white pots, bushes are rounded planters of grass and flowers,
+        // and glowing orbs float where the sunny worlds had clouds
+        public static Color Accent = Ui.Hex("#3DFF8C");
 
-        public static void Bush(Transform p, Vector3 pos, float size, Color c, Color? flower = null)
-        {
-            Models.Fit(Models.Pick(bushes, pos), Decor(p), pos, size * 1.15f, pos.z * 53 % 360, true, .015f);
-            if (flower.HasValue)
-                for (int i = 0; i < 2; i++)
-                {
-                    float a = i * 2.4f + pos.x;
-                    Models.FitLength(Models.Pick(flowers, pos + Vector3.right * i), Decor(p), pos + new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * size * .85f, .6f, a * 57, false, .01f);
-                }
-        }
+        public static void Tree(Transform p, Vector3 pos, float size, Color leaves) => Tech.PotTree(p, pos, size, Accent);
+
+        public static void Bush(Transform p, Vector3 pos, float size, Color c, Color? flower = null) => Tech.Planter(p, pos, size * .82f, Accent);
 
         public static void Flower(Transform p, Vector3 pos, Color c)
         {
             Models.FitLength(Models.Pick(flowers, pos), Decor(p), pos, .65f, pos.x * 91 % 360, false, .01f);
         }
 
-        public static void Cloud(Transform p, Vector3 pos, float s)
-        {
-            var t = Models.FitLength(Models.Pick(clouds, pos), p, pos, s * 3.2f, pos.x * 13 % 360);
-            foreach (var r in t.GetComponentsInChildren<Renderer>()) { r.shadowCastingMode = ShadowCastingMode.Off; r.receiveShadows = false; }
-            Models.Tint(t, Color.white, .25f);
-        }
+        public static void Cloud(Transform p, Vector3 pos, float s) => Tech.Orb(p, pos, s * .25f, Color.Lerp(Accent, Color.white, .6f));
 
         /// Sky, sun, soft ambient light, gentle fog: the warm look shared by the three worlds.
         public static Light Environment(Color sky, Color horizon, Color ground, Color fog, float fogStart, float fogEnd, Vector3 sun)
@@ -369,7 +359,7 @@ namespace Alufei
             l.shadows = Quality.High ? LightShadows.Soft : LightShadows.Hard;
             l.shadowStrength = .62f;
             l.shadowBias = .04f; l.shadowNormalBias = .3f;
-            l.cullingMask = ~(1 << MirrorPad.Layer);
+            l.cullingMask = ~((1 << MirrorPad.Layer) | (1 << RobotView.Layer));
             lgo.transform.rotation = Quaternion.Euler(sun);
             RenderSettings.sun = l;
             return l;
@@ -451,7 +441,7 @@ namespace Alufei
             p.size = new Vector3(400, 120, 400);
             p.resolution = 128;
             p.hdr = true;
-            p.cullingMask = ~(1 << MirrorPad.Layer);
+            p.cullingMask = ~((1 << MirrorPad.Layer) | (1 << RobotView.Layer));
             p.RenderProbe();
         }
 
@@ -463,7 +453,7 @@ namespace Alufei
             c.fieldOfView = fov;
             c.nearClipPlane = .1f; c.farClipPlane = 260;
             c.clearFlags = CameraClearFlags.Skybox;
-            c.cullingMask = ~(1 << MirrorPad.Layer);
+            c.cullingMask = ~((1 << MirrorPad.Layer) | (1 << RobotView.Layer));
             c.depth = 0;
             var d = go.AddComponent<UniversalAdditionalCameraData>();
             d.renderPostProcessing = true;

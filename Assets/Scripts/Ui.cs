@@ -28,7 +28,7 @@ namespace Alufei
             if (sprites.TryGetValue(name, out var s)) return s;
             var tex = Resources.Load<Texture2D>("Art/" + name);
             if (tex == null) { Debug.LogError("Missing art " + name); tex = Texture2D.whiteTexture; }
-            Vector4 border = name == "card" || name == "card_outline" || name == "card_shine" || name == "card_shadow" ? new Vector4(64, 64, 64, 64) : Vector4.zero;
+            Vector4 border = name == "card" || name == "card_outline" || name == "card_shine" || name == "card_shadow" || name == "card_glass" ? new Vector4(64, 64, 64, 64) : Vector4.zero;
             s = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(.5f, .5f), 100, 0, SpriteMeshType.FullRect, border);
             s.name = name;
             sprites[name] = s;
@@ -87,7 +87,7 @@ namespace Alufei
             if (sprite != null) i.sprite = S(sprite);
             i.color = color;
             i.raycastTarget = raycast;
-            if (sprite == "card" || sprite == "card_outline" || sprite == "card_shine" || sprite == "card_shadow") { i.type = Image.Type.Sliced; i.pixelsPerUnitMultiplier = 64f / Radius; }
+            if (sprite == "card" || sprite == "card_outline" || sprite == "card_shine" || sprite == "card_shadow" || sprite == "card_glass") { i.type = Image.Type.Sliced; i.pixelsPerUnitMultiplier = 64f / Radius; }
             return i;
         }
 
@@ -126,6 +126,8 @@ namespace Alufei
             t.raycastTarget = false;
             // Kerning pairs are meant for right-to-left order; on our visually reversed text they glue letters together
             t.fontFeatures = new List<UnityEngine.TextCore.OTL_FeatureTag>();
+            // light text gets a soft dark shadow, so it reads on the bright hall and on glowing worlds
+            if (color.grayscale > .7f) t.fontSharedMaterial = ShadowMat(t.font);
             Set(t, text);
             return t;
         }
@@ -137,6 +139,21 @@ namespace Alufei
             var fit = t.GetComponent<RtlFit>();
             fit.logical = text ?? "";
             fit.Apply();
+        }
+
+        static readonly Dictionary<TMP_FontAsset, Material> shadowMats = new Dictionary<TMP_FontAsset, Material>();
+        public static Material ShadowMat(TMP_FontAsset f)
+        {
+            if (shadowMats.TryGetValue(f, out var m) && m != null) return m;
+            m = new Material(f.material);   // the SDF shaders are always included with all their variants
+            m.EnableKeyword("UNDERLAY_ON");
+            m.SetColor("_UnderlayColor", new Color(.03f, .05f, .12f, .55f));
+            m.SetFloat("_UnderlayOffsetX", .25f);
+            m.SetFloat("_UnderlayOffsetY", -.45f);
+            m.SetFloat("_UnderlayDilate", .25f);
+            m.SetFloat("_UnderlaySoftness", .55f);
+            shadowMats[f] = m;
+            return m;
         }
 
         public static Image Icon(Transform parent, string name, Color color, Vector2 pos, float size) => Img(parent, name, color, pos, new Vector2(size, size));
@@ -170,25 +187,48 @@ namespace Alufei
             return f;
         }
 
-        /// The usual background: deep navy with a soft radial glow behind the content.
+        /// The usual background: the bright white toy-tech hall (rendered in Blender), covering the screen, with soft
+        /// dust motes drifting in its light.
         public static void Background(RectTransform parent, Vector2 glowPos = default, float glowSize = 1500)
         {
-            var bg = Fill(Img(parent, null, Navy, Vector2.zero, Vector2.zero, true).rectTransform);
+            var bg = Fill(Img(parent, null, Hex("#DCE6F5"), Vector2.zero, Vector2.zero, true).rectTransform);
             bg.name = "background";
-            var g = Img(parent, "bg_glow", Color.white, glowPos, new Vector2(glowSize * 1.5f, glowSize));
-            g.gameObject.AddComponent<BgGlow>();
-            var g2 = Img(parent, "bg_glow", Ui.Hex("#7C6CF0").A(.35f), glowPos + new Vector2(500, 200), new Vector2(glowSize * .8f, glowSize * .6f));
-            g2.gameObject.AddComponent<BgGlow>().drift = 1;
+            var hub = Img(bg, "hub", Hex("#D5DEEC"), Vector2.zero, Vector2.zero);
+            var fit = hub.gameObject.AddComponent<AspectRatioFitter>();
+            fit.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
+            fit.aspectRatio = 2560f / 1080f;
+            hub.gameObject.AddComponent<HubDrift>();
+            var motes = Fill(Node(parent, "motes"));
+            motes.gameObject.AddComponent<Motes>();
+        }
+
+        /// A tinted glass card: a soft glow round it, the tinted glass, a bright rim and a sheen on top.
+        public static Image GlassCard(Transform parent, Vector2 pos, Vector2 size, Color color, float radius = Radius, float glow = .45f)
+        {
+            if (glow > 0) { var g = Img(parent, "glow", color.A(glow), pos, size * 1.35f); g.name = "cardGlow"; }
+            var sh = Img(parent, "card_shadow", Color.white.A(.6f), pos + new Vector2(0, -14), size + new Vector2(36, 36));
+            sh.pixelsPerUnitMultiplier = 64f / (radius + 18);
+            var card = Img(parent, "card_glass", Color.Lerp(color, Color.white, .18f).A(.82f), pos, size);
+            card.pixelsPerUnitMultiplier = 64f / radius;
+            var rim = Img(card.transform, "card_outline", Color.white.A(.75f), Vector2.zero, size);
+            rim.pixelsPerUnitMultiplier = 64f / radius;
+            var shine = Img(card.transform, "card_shine", Color.white.A(.95f), Vector2.zero, size);
+            shine.pixelsPerUnitMultiplier = 64f / radius;
+            return card;
         }
 
         public static Btn Button(Transform parent, string label, Color color, Vector2 pos, Vector2 size, Action tap, string icon = null, float textSize = 64)
         {
             var b = Btn.Make(parent, pos, size, tap);
-            var sh = Card(b.transform, new Vector2(0, -10), size, Color.Lerp(color, Color.black, .35f), Mathf.Min(Radius, size.y / 2));
-            var face = Card(b.transform, Vector2.zero, size, color, Mathf.Min(Radius, size.y / 2));
+            float rad = Mathf.Min(Radius, size.y / 2);
+            Img(b.transform, "glow", color.A(.35f), new Vector2(0, -6), size * 1.3f).name = "glow";
+            var sh = Card(b.transform, new Vector2(0, -10), size, Color.Lerp(color, Color.black, .35f), rad);
+            var face = Card(b.transform, Vector2.zero, size, color, rad);
             face.name = "face";
-            var shine = Img(face.transform, "card_shine", Color.white.A(.85f), Vector2.zero, size);
-            shine.pixelsPerUnitMultiplier = 64f / Mathf.Min(Radius, size.y / 2);
+            var shine = Img(face.transform, "card_shine", Color.white, Vector2.zero, size);
+            shine.pixelsPerUnitMultiplier = 64f / rad;
+            var rim = Img(face.transform, "card_outline", Color.white.A(.45f), Vector2.zero, size);
+            rim.pixelsPerUnitMultiplier = 64f / rad;
             b.face = face.rectTransform;
             sh.transform.SetParent(b.transform, false);
             if (icon != null && label != null)
@@ -205,10 +245,11 @@ namespace Alufei
         public static Btn RoundButton(Transform parent, string icon, Vector2 pos, float size, Action tap, Color? color = null)
         {
             var b = Btn.Make(parent, pos, new Vector2(size, size), tap);
-            Img(b.transform, "disc", new Color(0, 0, 0, .3f), new Vector2(0, -7), new Vector2(size, size));
-            var face = Img(b.transform, "disc", color ?? Navy3, Vector2.zero, new Vector2(size, size));
+            // a glossy blue-grey ball button, as in the mockups
+            Img(b.transform, "blob", Color.white.A(.6f), new Vector2(0, -12), new Vector2(size * 1.25f, size * 1.25f));
+            var face = Img(b.transform, "disc", color ?? Hex("#5E7499"), Vector2.zero, new Vector2(size, size));
             b.face = face.rectTransform;
-            Img(face.transform, "ring", Color.white.A(.12f), Vector2.zero, new Vector2(size, size));
+            Img(face.transform, "disc_shine", Color.white, Vector2.zero, new Vector2(size, size));
             Icon(face.transform, icon, Color.white, Vector2.zero, size * .5f);
             return b;
         }
@@ -271,6 +312,45 @@ namespace Alufei
     }
 
     /// Glides a ring's fill to its value with an eased curve.
+    /// The hall behind the menus breathes very slightly, so it feels alive.
+    public class HubDrift : MonoBehaviour
+    {
+        void Update()
+        {
+            float t = Time.unscaledTime;
+            transform.localScale = Vector3.one * (1.04f + .012f * Mathf.Sin(t * .35f));
+            ((RectTransform)transform).anchoredPosition = new Vector2(Mathf.Sin(t * .13f) * 14, Mathf.Cos(t * .11f) * 6);
+        }
+    }
+
+    /// Soft specks of light drifting slowly upwards over a screen.
+    public class Motes : MonoBehaviour
+    {
+        readonly List<(Image i, float speed, float phase)> dots = new List<(Image, float, float)>();
+        void Start()
+        {
+            var size = ((RectTransform)transform).rect.size;
+            for (int k = 0; k < 26; k++)
+            {
+                var img = Ui.Img(transform, "glow", Color.white.A(0), new Vector2(UnityEngine.Random.Range(-size.x / 2, size.x / 2), UnityEngine.Random.Range(-size.y / 2, size.y / 2)), Vector2.one * UnityEngine.Random.Range(10, 26));
+                dots.Add((img, UnityEngine.Random.Range(14f, 40f), UnityEngine.Random.value * 6));
+            }
+        }
+        void Update()
+        {
+            var size = ((RectTransform)transform).rect.size;
+            float dt = Time.unscaledDeltaTime, now = Time.unscaledTime;
+            foreach (var (i, speed, phase) in dots)
+            {
+                var r = i.rectTransform;
+                var p = r.anchoredPosition + new Vector2(Mathf.Sin(now * .5f + phase) * 8 * dt, speed * dt);
+                if (p.y > size.y / 2 + 20) p = new Vector2(UnityEngine.Random.Range(-size.x / 2, size.x / 2), -size.y / 2 - 20);
+                r.anchoredPosition = p;
+                i.color = Ui.Hex("#CFE8FF").A(.35f + .3f * Mathf.Sin(now * 1.3f + phase));
+            }
+        }
+    }
+
     public class RingFill : MonoBehaviour
     {
         float target, delay, from, t = -1;

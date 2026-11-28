@@ -141,6 +141,15 @@ namespace Alufei
                 Pad.Virtual = new PadState();
                 yield return Wait(.3f);
             }
+            // calm views of each world with no input, for the comparison with the design pictures: the robot on its
+            // path with the trail and the beam, the car driving itself under the arches, balloons in front of the eye
+            foreach (var (st, name, wait) in new[] { (2, "11_walk", 2.2f), (9, "11_drive", 3.5f), (22, "11_aim", 2.6f) })
+            {
+                App.I.Show<PlayScreen>(s => { s.def = Stages.All[st]; s.Bot = false; });
+                Pad.Virtual = new PadState();
+                yield return Wait(wait);
+                yield return Shot(name);
+            }
             // finish screens with progress showing
             var p = Save.Data.profiles[0];
             for (int i = 0; i < 24; i++) p.stars[i] = i < 13 ? 1 + i % 3 : 0;

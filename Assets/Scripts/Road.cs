@@ -8,6 +8,7 @@ namespace Alufei
     public class Road : World
     {
         public const string StopHere = "עצרו על הקו הצהוב";
+        static readonly Color Glow = Ui.Hex("#FF8A1E");
 
         readonly List<Vector3> pts = new List<Vector3>();
         float[] yaw, curve;   // degrees, and radians per metre
@@ -48,8 +49,8 @@ namespace Alufei
         public void Layout()
         {
             if (yaw == null) Setup();
-            var sun = Toy.Environment(Ui.Hex("#8FD0FF"), Ui.Hex("#D6EEFF"), Ui.Hex("#83C964"), Ui.Hex("#DCEFFF"), 50, 180, new Vector3(48, -40, 0));
-            sun.transform.SetParent(transform, false);
+            Toy.Accent = Glow;
+            Tech.Environment(transform, Ui.Hex("#FFB070"), Ui.Hex("#A09AB8"), Ui.Hex("#7A7288"), Ui.Hex("#3C3440"), Ui.Hex("#1A1218"), 60, 210, new Vector3(48, -40, 0));
             MakeTrack();
             DrawTrack();
         }
@@ -181,18 +182,18 @@ namespace Alufei
 
         void DrawTrack()
         {
-            Ground.Disc(transform, new Vector3(0, -.06f, 0), 900, Ground.Make(Ui.Hex("#7CC85A"), Ui.Hex("#A6DB78"), 120, .04f));
-            var lanes = Toy.Stripes(new[] { Ui.Hex("#FF5A5A"), Ui.Hex("#FFD23F"), Ui.Hex("#43C463"), Ui.Hex("#3D8BFF") }, 64, 4);   // bright primaries
-            Toy.Mesh(transform, Toy.Ribbon(pts, width, .03f, true), Toy.TexLit(lanes, .15f));
-            var curbTex = new Texture2D(4, 2, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Point };
-            curbTex.SetPixels(new[] { Color.white, Color.white, Color.white, Color.white, Ui.Hex("#FF7A7A"), Ui.Hex("#FF7A7A"), Ui.Hex("#FF7A7A"), Ui.Hex("#FF7A7A") });
-            curbTex.Apply();
-            var curbMat = Toy.TexLit(curbTex, .2f);
+            // a dark tech floor with faint orange circuits, grass along the track, a glowing circuit road
+            Ground.Disc(transform, new Vector3(0, -.09f, 0), 900, Tech.Circuit(Ui.Hex("#1E1A22"), Glow, .45f, .8f, 150));
+            Toy.Mesh(transform, Toy.Ribbon(pts, width + 22, .01f, true, .1f), Ground.Make(Ui.Hex("#4FA032"), Ui.Hex("#7CC24A"), 1, .06f));
+            Toy.Mesh(transform, Toy.Ribbon(pts, width + 2.6f, .03f, true, .1f), Tech.Plastic);
+            Toy.Mesh(transform, Toy.Ribbon(pts, width, .05f, true, 1 / width), Tech.Circuit(Ui.Hex("#2C2A36"), Glow, 1.8f, .85f));
             foreach (float side in new[] { -1f, 1f })
             {
-                var edge = Offset(side * (width / 2 + .45f));
-                var m = Toy.Ribbon(edge, .9f, .12f, true, .25f);
-                Toy.Mesh(transform, m, curbMat);
+                Toy.Mesh(transform, Toy.Ribbon(Offset(side * (width / 2 - .35f)), .16f, .06f, true), Tech.Led(Glow, 3.2f));
+                // soft striped bumpers along both edges
+                var tube = Tech.Tube(Offset(side * (width / 2 + .5f)), .42f, .36f, true, .5f);
+                var go = Toy.Mesh(transform, tube, Toy.TexLit(BumperStripes(), .85f));
+                go.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
             }
             // cones and trees along the outside
             var rnd = new System.Random(20 + Stage);
@@ -201,7 +202,7 @@ namespace Alufei
                 foreach (float side in new[] { -1f, 1f })
                 {
                     var p = Pos(i, side * (width / 2 + 1.6f));
-                    Models.Fit("car/item-cone", Toy.Decor(transform), p, 1.05f, i * 13, true, .01f);
+                    if (i % 32 == 0) Tech.Lamp(transform, p, 1.6f, Glow);
                 }
                 var tp = Pos(i + 8, (rnd.Next(2) == 0 ? -1 : 1) * (width / 2 + 7 + (float)rnd.NextDouble() * 10));
                 if (FarFromRoad(tp, width / 2 + 5)) Toy.Tree(transform, tp, 1.6f + (float)rnd.NextDouble(), rnd.Next(2) == 0 ? Ui.Hex("#6CC56A") : Ui.Hex("#83D26B"));
@@ -213,11 +214,7 @@ namespace Alufei
             }
             for (int i = 0; i < 10; i++) Toy.Cloud(transform, new Vector3(-150 + i * 40, 35 + (i % 3) * 5, 120 + (i % 2) * 60), 6 + i % 3);
             Town(rnd);
-            for (int i = 0; i < 8; i++)
-            {
-                float a = i * Mathf.PI / 4;
-                Toy.Ball(transform, Ui.Hex("#9ED98A"), new Vector3(Mathf.Cos(a) * 260, -10, Mathf.Sin(a) * 260 + 150), new Vector3(120, 50, 90), .05f);
-            }
+
         }
 
         /// A toy town round the road: houses, bridges over the road, flags, and little people cheering.
@@ -232,33 +229,18 @@ namespace Alufei
                 float off = side * (width / 2 + 15 + (float)rnd.NextDouble() * 6);
                 var p = Pos(i, off);
                 if (!FarFromRoad(p, width / 2 + 11)) continue;
-                Models.Fit(houses[k % houses.Length], decor, p, 7.5f + (float)rnd.NextDouble() * 2, YawAt(i) + (side > 0 ? -90 : 90), true, .02f);
+                if (k % 2 == 0) Tech.Tower(transform, p, YawAt(i) + (side > 0 ? 90 : -90), 8 + (float)rnd.NextDouble() * 4, Glow);
+                else Tech.Gadget(transform, p, YawAt(i) + (side > 0 ? 90 : -90), k % 4 == 1 ? 1 : 2, Glow, 2.2f);
             }
-            // bridges the car drives under
-            foreach (float f in new[] { .3f, .68f })
-            {
-                float at = length * f;
-                var c = Pos(at, 0);
-                var q = Quaternion.Euler(0, YawAt(at), 0);
-                var b = new GameObject("bridge").transform; b.SetParent(decor, false); b.position = c; b.rotation = q;
-                float span = width + 6;
-                foreach (float sx in new[] { -1f, 1f })
-                {
-                    Toy.Block(b, Ui.Hex("#FFB547"), new Vector3(sx * span / 2, 3.4f, 0), new Vector3(1.4f, 6.8f, 2.2f), 0, .35f);
-                    Toy.Block(b, Ui.Hex("#FF8A3D"), new Vector3(sx * span / 2, 7.2f, 0), new Vector3(1.8f, .8f, 2.6f), 0, .3f);
-                }
-                Toy.Block(b, Ui.Hex("#4FA8FF"), new Vector3(0, 7.1f, 0), new Vector3(span + 1, .9f, 2.4f), 0, .35f);
-                for (int r = -6; r <= 6; r++) Toy.Block(b, Color.white, new Vector3(r * span / 13f, 7.95f, 1.05f), new Vector3(.18f, .9f, .18f), 0, .08f);
-                Toy.Block(b, Color.white, new Vector3(0, 8.35f, 1.05f), new Vector3(span, .18f, .18f), 0, .08f);
-                Models.Fit("plat/flag", b, new Vector3(-span / 2, 7.6f, 0), 2.4f, 90);
-                Models.Fit("plat/flag", b, new Vector3(span / 2, 7.6f, 0), 2.4f, -90);
-            }
+            // glowing arches to drive through, all the way round
+            for (float at = 30; at < length - 20; at += 46)
+                Tech.Arch(transform, Pos(at, 0), YawAt(at), width + 3.4f, Glow, Color.white);
             // flags and banners along the road
             for (int i = 6; i < pts.Count; i += 22)
             {
                 float side = (i / 22) % 2 == 0 ? 1 : -1;
                 var p = Pos(i, side * (width / 2 + 3.2f));
-                Models.Fit(i % 44 == 6 ? "town/banner-red" : "plat/flag", decor, p, 2.6f, YawAt(i) + (side > 0 ? -90 : 90), true, .015f);
+                if (i % 44 == 6) Tech.Gadget(transform, Pos(i, side * (width / 2 + 5.5f)), YawAt(i) + (side > 0 ? 90 : -90), 2, Glow, 1.2f);
             }
             // little people cheering in groups
             string[] people = { "mini/character-female-a", "mini/character-male-a", "mini/character-female-b", "mini/character-male-b", "mini/character-male-c", "mini/character-female-c" };
@@ -274,6 +256,17 @@ namespace Alufei
             }
         }
 
+        static Texture2D bumper;
+        static Texture2D BumperStripes()
+        {
+            if (bumper != null) return bumper;
+            bumper = new Texture2D(4, 64, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Bilinear };
+            var px = new Color[4 * 64];
+            for (int y = 0; y < 64; y++) for (int x = 0; x < 4; x++) px[y * 4 + x] = y < 32 ? Ui.Hex("#FF7A1E") : Ui.Hex("#FAF7F2");
+            bumper.SetPixels(px); bumper.Apply(true);
+            return bumper;
+        }
+
         bool FarFromRoad(Vector3 p, float min)
         {
             for (int i = 0; i < pts.Count; i += 3) if ((pts[i] - p).sqrMagnitude < min * min) return false;
@@ -285,8 +278,7 @@ namespace Alufei
             car = new GameObject("car").transform;
             car.SetParent(transform, false);
             body = new GameObject("body").transform; body.SetParent(car, false);
-            var model = Models.FitLength("car/vehicle-suv", body, Vector3.zero, 3.5f, 0);
-            Models.Tint(model, Color.white);
+            var model = RobotKit.Car(body, 3.5f);
             // the wheels become their own pivots on the car, so they can spin and steer while the body wobbles
             var found = new List<Transform>();
             foreach (var n in new[] { "wheel-fl", "wheel-fr", "wheel-bl", "wheel-br" })
@@ -528,7 +520,7 @@ namespace Alufei
         /// A trail of light dots along the road to the next coin or stop line, a beam above it, an arrow above the car.
         void ShowWay()
         {
-            guide ??= Guide.Make(transform);
+            guide ??= Guide.Make(transform, Glow);
             float goalS = float.MaxValue, goalD = 0; Vector3? goal = null;
             foreach (var c in coins) { float a = Ahead(c.s); if (a > 2 && a < goalS) { goalS = a; goalD = c.d; goal = c.t.position; } }
             if (lines.Count > 0) { float a = Ahead(lines[0].s); if (a > -2 && a < goalS) { goalS = a; goalD = 0; goal = Pos(lines[0].s, 0); } }

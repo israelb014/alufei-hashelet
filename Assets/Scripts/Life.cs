@@ -2,103 +2,21 @@ using UnityEngine;
 
 namespace Alufei
 {
-    /// The animated Quaternius character (CC0) with idle, walk, run and celebrate clips, plus squash and stretch.
+    /// The walking hero: the game's own robot (see Robot), with the calls the walking world uses.
     public class Hero : MonoBehaviour
     {
-        Animation anim;
-        Transform body;
-        string idle, walk, run, cheer, jump;
-        float squash, squashV, lastSpeed, cheerUntil;
-        string playing;
+        Robot robot;
 
         public static Hero Make(Transform parent, float height)
         {
-            var root = new GameObject("hero").transform;
-            root.SetParent(parent, false);
-            var h = root.gameObject.AddComponent<Hero>();
-            h.body = new GameObject("squash").transform;
-            h.body.SetParent(root, false);
-            var model = Models.Fit("quat/Character", h.body, Vector3.zero, height);
-            h.anim = model.GetComponentInChildren<Animation>();
-            if (h.anim == null) h.anim = model.gameObject.AddComponent<Animation>();
-            foreach (AnimationState s in h.anim)
-            {
-                string n = s.name;
-                if (n.EndsWith("|Idle")) h.idle = n;
-                else if (n.EndsWith("|Walk")) h.walk = n;
-                else if (n.EndsWith("|Run")) h.run = n;
-                else if (n.EndsWith("|Wave")) h.cheer = n;
-                else if (n.EndsWith("|Jump")) h.jump = n;
-                s.wrapMode = WrapMode.Loop;
-            }
-            foreach (var r in model.GetComponentsInChildren<Renderer>()) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
-            h.Play(h.idle, 0);
-            // the clips set the skeleton's own scale, so measure the posed mesh and fit it again
-            if (h.idle != null) { h.anim[h.idle].time = 0; h.anim.Sample(); }
-            Refit(model, root, height);
+            var h = parent.gameObject.AddComponent<Hero>();
+            h.robot = Robot.Make(parent, height);
             return h;
         }
 
-        static void Refit(Transform model, Transform root, float height)
-        {
-            float lo = float.MaxValue, hi = float.MinValue;
-            var mesh = new Mesh();
-            foreach (var smr in model.GetComponentsInChildren<SkinnedMeshRenderer>())
-            {
-                smr.updateWhenOffscreen = true;
-                smr.BakeMesh(mesh, true);
-                var m = Matrix4x4.TRS(smr.transform.position, smr.transform.rotation, Vector3.one);
-                foreach (var v in mesh.vertices)
-                {
-                    float y = root.InverseTransformPoint(m.MultiplyPoint3x4(v)).y;
-                    lo = Mathf.Min(lo, y); hi = Mathf.Max(hi, y);
-                }
-            }
-            Object.Destroy(mesh);
-            if (hi <= lo) return;
-            float k = height / (hi - lo);
-            model.localScale *= k;
-            model.localPosition = model.localPosition * k - Vector3.up * lo * k;
-        }
-
-        void Play(string clip, float fade = .2f)
-        {
-            if (clip == null || clip == playing || anim == null) return;
-            playing = clip;
-            anim.CrossFade(clip, fade);
-        }
-
-        /// speed in metres per second; called every frame by the walking world.
-        public void Move(float speed)
-        {
-            if (Time.time < cheerUntil) return;
-            if (speed < .25f) Play(idle);
-            else if (speed < 2.7f) { Play(walk); if (walk != null) anim[walk].speed = Mathf.Lerp(.7f, 1.3f, speed / 2.7f); }
-            else { Play(run); if (run != null) anim[run].speed = Mathf.Lerp(.8f, 1.1f, (speed - 2.7f) / 1.5f); }
-            // stopping short or starting off squashes the body a little, then it springs back
-            if (lastSpeed > 1.8f && speed < .4f) squashV -= 3.2f;
-            if (lastSpeed < .3f && speed > 1.5f) squashV += 1.8f;
-            lastSpeed = speed;
-        }
-
-        public void Celebrate(float seconds = 1.6f)
-        {
-            Play(cheer ?? jump, .15f);
-            cheerUntil = Time.time + seconds;
-            squashV += 2.5f;
-        }
-
-        public void Hop() => squashV += 2f;
-
-        void LateUpdate()
-        {
-            // a damped spring on the vertical scale, keeping the volume
-            squashV += (-squash * 160 - squashV * 12) * Time.deltaTime;
-            squash += squashV * Time.deltaTime;
-            squash = Mathf.Clamp(squash, -.3f, .3f);
-            body.localScale = new Vector3(1 - squash * .5f, 1 + squash, 1 - squash * .5f);
-            if (Time.time > cheerUntil && playing == (cheer ?? jump)) Move(0);
-        }
+        public void Move(float speed) => robot.Move(speed);
+        public void Celebrate(float seconds = 1.6f) { robot.loopAct = true; robot.Celebrate(seconds); }
+        public void Hop() => robot.Hop();
     }
 
     /// A butterfly fluttering round a spot: two wings that flap, a lazy wandering path.
@@ -144,21 +62,18 @@ namespace Alufei
         void Update() => transform.localRotation = baseRot * Quaternion.Euler(Mathf.Sin(Time.time * 1.6f + phase) * amount, 0, Mathf.Sin(Time.time * 1.1f + phase * 1.3f) * amount * .6f);
     }
 
-    /// A little Kenney character cheering by the road (legacy animation clip, looped, offset so they are not in step).
+    /// A little robot cheering by the road.
     public class Cheer : MonoBehaviour
     {
         public static void Make(Transform parent, string model, Vector3 at, float faceYaw)
         {
-            var t = Models.Fit(model, parent, at, 1.5f, faceYaw);
-            var anim = t.GetComponentInChildren<Animation>();
-            if (anim == null) return;
-            string pick = null;
-            foreach (AnimationState s in anim) { if (s.name.Contains("emote-yes")) pick = s.name; else if (pick == null && s.name.Contains("idle")) pick = s.name; }
-            if (pick == null) return;
-            anim[pick].wrapMode = WrapMode.Loop;
-            anim[pick].speed = Random.Range(.85f, 1.15f);
-            anim.Play(pick);
-            anim[pick].time = Random.value * anim[pick].length;
+            var r = Robot.Make(parent, 1.5f, true);
+            r.transform.localPosition = at;
+            r.transform.localRotation = Quaternion.Euler(0, faceYaw, 0);
+            r.gameObject.AddComponent<CheerBot>();
+            var lod = r.gameObject.AddComponent<LODGroup>();
+            lod.SetLODs(new[] { new LOD(.02f, r.GetComponentsInChildren<Renderer>()) });
+            lod.RecalculateBounds();
         }
     }
 

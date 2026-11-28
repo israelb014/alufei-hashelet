@@ -66,6 +66,8 @@ namespace Alufei
         public World world;
         GameObject worldGo;
         MirrorPad pad;
+        Image panelGlow, panelEdge;
+        Btn pauseBtn, speakBtn;
         Image panel, ring, instrCard, headArrow, edgeArrow, edgeGlow, crossImg;
         float edgeSince = -1, edgeCue;
         TextMeshProUGUI counter, instr;
@@ -79,10 +81,14 @@ namespace Alufei
 
         public override void Build()
         {
-            panel = Ui.Img(r, null, Ui.Navy, Vector2.zero, Vector2.zero, true);
+            // the dark instructions panel on the left, with a soft glow of the track colour behind the gamepad
+            panel = Ui.Img(r, "panel_dark", Color.white, Vector2.zero, Vector2.zero, true);
             panel.rectTransform.anchorMin = new Vector2(0, 0); panel.rectTransform.anchorMax = new Vector2(.5f, 1);
             panel.rectTransform.offsetMin = panel.rectTransform.offsetMax = Vector2.zero;
-            Ui.Img(panel.transform, "bg_glow", Color.white.A(.8f), new Vector2(0, -80), new Vector2(1200, 900));
+            panelGlow = Ui.Img(panel.transform, "glow", Stages.TrackColors[def.track].A(.22f), new Vector2(0, -170), new Vector2(1100, 800));
+            panelEdge = Ui.Img(panel.transform, null, Stages.TrackColors[def.track].A(.6f), Vector2.zero, new Vector2(4, 0));
+            panelEdge.rectTransform.anchorMin = new Vector2(1, 0); panelEdge.rectTransform.anchorMax = new Vector2(1, 1);
+            panelEdge.rectTransform.offsetMin = new Vector2(-2, 0); panelEdge.rectTransform.offsetMax = new Vector2(2, 0);
 
 
             pad = MirrorPad.Make(r, Vector2.zero, .5f);
@@ -91,21 +97,24 @@ namespace Alufei
             crossImg = Ui.Img(hud, "crosshair", Color.white, Vector2.zero, new Vector2(220, 220));
             crossImg.gameObject.SetActive(false);
             headArrow = Ui.Img(hud, "arrow_up", Stages.TrackColors[def.track], Vector2.zero, new Vector2(70, 110));
-            edgeGlow = Ui.Glow(hud, Ui.Gold, Vector2.zero, 320);
-            edgeArrow = Ui.Img(hud, "arrow_up", Color.white, Vector2.zero, new Vector2(150, 245));
+            edgeGlow = Ui.Glow(hud, Stages.TrackColors[def.track], Vector2.zero, 360);
+            edgeArrow = Ui.Img(hud, "arrow_neon", Color.white, Vector2.zero, new Vector2(180, 240));
             var safe = Kit.Safe(r);
             safe.SetParent(hud, true);
-            var pause = Kit.Corner(safe, "ic_pause", 0, Pause, 130);
-            pause.focusable = false;
-            var speak = Kit.Corner(safe, "ic_speaker", 1, Voice.Repeat, 130);
-            speak.focusable = false;
+            pauseBtn = Kit.Corner(safe, "ic_pause", 0, Pause, 120);
+            pauseBtn.focusable = false;
+            speakBtn = Kit.Corner(safe, "ic_speaker", 1, Voice.Repeat, 120);
+            speakBtn.focusable = false;
+            // the ring counter in the top right corner: a dark glass disc, a star at its side
             var rr = Ui.Node(safe, "ring", Vector2.zero, new Vector2(180, 180));
-            rr.anchorMin = rr.anchorMax = new Vector2(.75f, 1);
-            rr.anchoredPosition = new Vector2(0, -85);
-            Ui.Img(rr, "disc", Ui.Navy.A(.8f), Vector2.zero, new Vector2(180, 180));
-            ring = Ui.Ring(rr, Vector2.zero, 172, Ui.Gold, Color.white.A(.2f));
-            counter = Ui.Text(rr, "0/" + def.goal, 46, Color.white, new Vector2(0, 2), new Vector2(128, 64));
-            Ui.Img(rr, "star_gold", Color.white, new Vector2(0, 88), new Vector2(54, 54));
+            rr.anchorMin = rr.anchorMax = new Vector2(1, 1);
+            rr.anchoredPosition = new Vector2(-90, -90);
+            Ui.Img(rr, "blob", Color.white.A(.5f), new Vector2(0, -8), new Vector2(230, 230));
+            Ui.Img(rr, "disc", Ui.Hex("#1A2138").A(.82f), Vector2.zero, new Vector2(180, 180));
+            Ui.Img(rr, "disc_shine", Color.white.A(.5f), Vector2.zero, new Vector2(180, 180));
+            ring = Ui.Ring(rr, Vector2.zero, 172, Ui.Gold, Color.white.A(.18f));
+            counter = Ui.Text(rr, "0/" + def.goal, 46, Color.white, new Vector2(8, 2), new Vector2(120, 64));
+            Ui.Img(rr, "star_gold", Color.white, new Vector2(-62, 34), new Vector2(64, 64));
             instrCard = Ui.Card(hud, Vector2.zero, new Vector2(100, 100), Ui.Navy.A(.78f), 40);
             instr = Ui.Text(hud, "", 74, Ui.Cream, Vector2.zero, new Vector2(800, 200));
             layer.back = Pause;
@@ -139,6 +148,7 @@ namespace Alufei
             w.cam = Toy.WorldCamera(null);
             w.cam.transform.SetParent(worldGo.transform, false);
             w.Build();
+            Tech.Dust(w.cam.transform, Color.Lerp(Stages.TrackColors[def.track], Color.white, .6f).A(.5f));
             if (data != null) for (int i = 0; i < data.glows.Count; i++) Fx3D.Glow(worldGo.transform, data.glows[i], data.glows[i].w, data.glowColors[i]);
             if (data == null)
             {
@@ -249,7 +259,16 @@ namespace Alufei
             float split = big;
             // camera: right half when big, full screen otherwise
             world.cam.rect = new Rect(.5f * split, 0, 1 - .5f * split, 1);
-            panel.color = Ui.Navy.A(split);
+            panel.color = Color.white.A(split);
+            panelGlow.color = Stages.TrackColors[def.track].A(.22f * split);
+            panelEdge.color = Stages.TrackColors[def.track].A(.6f * split);
+            // speaker at the top of the dark panel's inner edge, pause at the top left of the game view (as in the
+            // mockups); without the panel: pause in the corner, speaker beside it
+            var pr = (RectTransform)pauseBtn.transform; var sr = (RectTransform)speakBtn.transform;
+            pr.anchorMin = pr.anchorMax = new Vector2(.5f * split, 1);
+            pr.anchoredPosition = new Vector2(60 + 30 * split, -60);
+            sr.anchorMin = sr.anchorMax = new Vector2(.5f * split, 1);
+            sr.anchoredPosition = new Vector2(Mathf.Lerp(200, -90, split), -60);
             panel.rectTransform.anchorMax = new Vector2(.5f * Mathf.Max(split, .001f), 1);
             // gamepad box
             Vector2 bigC = new Vector2(-W / 4, -150), bigS = new Vector2(W / 2 - 90, 720);
@@ -258,15 +277,14 @@ namespace Alufei
             pad.Fit(Vector2.Lerp(smallC, bigC, split), Vector2.Lerp(smallS, bigS, split));
             // instruction: top of the left panel when split, a card at the top centre otherwise
             var ir = instr.rectTransform;
-            Vector2 splitPos = new Vector2(-W / 4 + 70, 285), splitBox = new Vector2(W / 2 - 330, 210);
+            Vector2 splitPos = new Vector2(-W / 4 + 40, 250), splitBox = new Vector2(W / 2 - 330, 210);
             Vector2 topPos = new Vector2(0, 232), topBox = new Vector2(W * .55f, 160);
             ir.anchoredPosition = Vector2.Lerp(topPos, splitPos, split);
             var box = Vector2.Lerp(topBox, splitBox, split);
             if ((ir.sizeDelta - box).sqrMagnitude > 4) ir.sizeDelta = box;
             instrCard.rectTransform.anchoredPosition = ir.anchoredPosition;
             instrCard.rectTransform.sizeDelta = box + new Vector2(60, 30);
-            instrCard.color = Ui.Navy.A(.78f * (1 - split));
-            ((RectTransform)counter.transform.parent).anchorMin = ((RectTransform)counter.transform.parent).anchorMax = new Vector2(Mathf.Lerp(.5f, .75f, split), 1);
+            instrCard.color = Ui.Hex("#141A2E").A(.72f * (1 - split));
         }
 
         readonly List<(Image i, float ang, float t)> lines = new List<(Image, float, float)>();
@@ -358,11 +376,12 @@ namespace Alufei
             edgeArrow.gameObject.SetActive(edge);
             edgeGlow.gameObject.SetActive(edge);
             float pulse = .5f + .5f * Mathf.Sin(Time.unscaledTime * 6);
-            edgeArrow.color = Color.Lerp(Color.white, Ui.Gold, pulse);
+            var tc = Stages.TrackColors[def.track];
+            edgeArrow.color = Color.Lerp(Color.Lerp(tc, Color.white, .35f), Color.white, pulse * .5f);
             if (edge)
             {
                 edgeGlow.rectTransform.anchoredPosition = edgeArrow.rectTransform.anchoredPosition;
-                edgeGlow.color = Ui.Gold.A(.45f + .35f * pulse);
+                edgeGlow.color = tc.A(.45f + .35f * pulse);
                 edgeArrow.rectTransform.localScale = Vector3.one * (1 + .12f * pulse);
                 // a soft chime when the arrow appears, and again every few seconds while it is needed
                 if (edgeSince < 0) { edgeSince = Time.unscaledTime; edgeCue = Time.unscaledTime + .4f; }
@@ -390,8 +409,9 @@ namespace Alufei
             if (worldGo != null) Destroy(worldGo);
             if (stageScene.IsValid() && stageScene.isLoaded)
             {
+                // only if this stage is still the active scene: a stage that follows (restart, next) may already be
                 var main = UnityEngine.SceneManagement.SceneManager.GetSceneAt(0);
-                UnityEngine.SceneManagement.SceneManager.SetActiveScene(main);
+                if (UnityEngine.SceneManagement.SceneManager.GetActiveScene() == stageScene) UnityEngine.SceneManagement.SceneManager.SetActiveScene(main);
                 UnityEngine.SceneManagement.SceneManager.UnloadSceneAsync(stageScene);
             }
             Pad.Virtual = null;

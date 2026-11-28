@@ -325,12 +325,13 @@ for side, name in ((-1, 'L'), (1, 'R')):
     def X(px):
         return px if side < 0 else 2 * CX - px
     hand = root
-    # palm heel over the grip bottom and the wrist going down out of view
-    ellipsoid('Palm' + name, P(X(345), 900, .02), (.36, .44, .22), M['skin'], hand, rot=(0, 0, side * -.25))
-    ellipsoid('Wrist' + name, P(X(330), 1130, -.05), (.3, .5, .22), M['skin'], hand)
-    # fingers wrapping round the outside of the grip
-    for i, (fx, fy) in enumerate([(212, 690), (204, 760), (214, 830)]):
-        f = ellipsoid('Finger%s%d' % (name, i), P(X(fx), fy, -.08), (.13, .085, .12), M['skin'], hand)
+    # a chubby rounded palm over the grip, the soft pad at the thumb's base, a short wrist going down out of view
+    ellipsoid('Palm' + name, P(X(350), 905, .03), (.4, .47, .25), M['skin'], hand, rot=(0, 0, side * -.3))
+    ellipsoid('PalmThenar' + name, P(X(415), 820, .1), (.2, .24, .15), M['skin'], hand, rot=(0, 0, side * -.5))
+    ellipsoid('Wrist' + name, P(X(330), 1135, -.04), (.28, .46, .2), M['skin'], hand)
+    # four plump fingers wrapping round the outside of the grip
+    for i, (fx, fy) in enumerate([(214, 668), (200, 735), (204, 802), (222, 866)]):
+        ellipsoid('Finger%s%d' % (name, i), P(X(fx), fy, -.07), (.15, .082, .12), M['skin'], hand, rot=(0, 0, side * (.25 - i * .12)))
     # thumb: pivot at its base, modelled along +Y; the game points its tip at the stick cap
     base = P(X(445), 780, .1)
     tb = empty('Thumb' + name, base, root)

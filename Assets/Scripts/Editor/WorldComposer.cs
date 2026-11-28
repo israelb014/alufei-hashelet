@@ -22,6 +22,8 @@ namespace Alufei.EditorTools
         public static void ComposeWorlds()
         {
             var t0 = DateTime.Now;
+            // every scene is made again: start from an empty folder of generated assets (no leftovers of old runs)
+            AssetDatabase.DeleteAsset(Gen);
             for (int t = 0; t < 3; t++) for (int i = 0; i < 8; i++) Compose(t, i, true);
             RegisterScenes();
             Debug.Log("COMPOSE OK in " + (DateTime.Now - t0).TotalMinutes.ToString("0.0") + " min");
@@ -68,6 +70,8 @@ namespace Alufei.EditorTools
             foreach (var (at, size, c) in Fx3D.Pending) { data.glows.Add(new Vector4(at.x, at.y, at.z, size)); data.glowColors.Add(c); }
             foreach (var spot in root.GetComponentsInChildren<Transform>(true).Where(t => t.name == "glowSpot").ToArray()) UnityEngine.Object.DestroyImmediate(spot.gameObject);
             Persist(root);
+            // the tinted sky of the world is a material made in code: keep it as an asset with the scene
+            if (RenderSettings.skybox != null) RenderSettings.skybox = SaveMaterial(RenderSettings.skybox);
             Statics(root);
             Lighting(root, track, data);
             string path = Dir + "/" + SceneName(track, index) + ".unity";
